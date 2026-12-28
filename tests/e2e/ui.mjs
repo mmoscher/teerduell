@@ -30,6 +30,7 @@ try {
   for (let i = 0; i < 12 && (await online(host)).room.bots > 1; i++) { await host.locator('[aria-label="Computergegner: weniger"]').tap(); await sleep(150); }
   for (const p of [ada, bob]) { await until(p, () => { const r = window.__teerduell.online().room; return r.laps === 1 && r.bots === 1 && r.trackId === 'hafenrund'; }); await tap(p, 'Bereit', true); }
   await until(host, () => window.__teerduell.online().room.players.every((p) => p.host || p.ready));
+  for (const p of all) { const r = (await online(p)).room; assert.ok(r.items && r.tuning, `${p.label}: Items oder Tuning aus`); }
   await sleep(200); await Promise.all(all.map((p) => shot(p, `lobby-${p.label}`)));
   step(`${at()} Einstellungen und Bereit kommen überall an`);
 
@@ -38,7 +39,7 @@ try {
     await tap(host, 'Rennen starten');
     for (const p of all) await toScreen(p, 'race');
     const ids = new Map(); for (const p of all) ids.set(p, (await online(p)).id);
-    for (const p of all) await autopilot(env, p, ids.get(p));
+    for (const p of all) await autopilot(env, p, ids.get(p), true);
     for (const p of all) await until(p, () => window.__teerduell.state().time > 5, null, 30_000);
     const s = await Promise.all(all.map(state));
     await Promise.all(all.map((p) => shot(p, `race${round}-${p.label}`)));
@@ -53,12 +54,14 @@ try {
     const f = await Promise.all(all.map((p) => p.evaluate(() => window.__frames))); await sleep(4000);
     console.log('    Bilder/s', (await Promise.all(all.map((p) => p.evaluate(() => window.__frames)))).map((n, i) => Math.round((n - f[i]) / 4)).join(' '));
     await Promise.all(all.map((p) => shot(p, `race${round}b-${p.label}`)));
+    for (const p of all) { const c = (await state(host)).cars.find((k) => k.id === ids.get(p)); if (c.finishTime === null) assert.ok(c.ammo.front < 60 || c.ammo.rear < 3 || c.ammo.special < 2, `${p.label}: Ausrüstung kommt nicht an ${JSON.stringify(c.ammo)}`); }
     for (const p of all) await toScreen(p, 'results', 100_000);
     await sleep(300);
     const tables = await Promise.all(all.map((p) => p.locator('table.results tbody').innerText()));
     await Promise.all(all.map((p) => shot(p, `results${round}-${p.label}`)));
     assert.equal(tables[1], tables[0]); assert.equal(tables[2], tables[0]);
     assert.ok(!/nicht im Ziel/.test(tables[0]), tables[0]);
+    assert.match(await host.locator('table.results thead').innerText(), /Treffer[\s\S]*Wracks/i); for (const p of all) assert.match(await p.locator('.reward').innerText(), /\+[\d.]+/);
     step(`${at()} Rennen ${round}: gleiches Ergebnis überall\n${tables[0].replace(/\s*\n\s*|\t/g, ' ')}`);
     for (const p of all) { await stopPilot(p); await tap(p, 'Zurück zur Lobby'); await toScreen(p, 'lobby'); }
   }

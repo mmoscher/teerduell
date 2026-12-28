@@ -84,6 +84,13 @@ export class GeoBuilder {
     }
     return this;
   }
+  /** Adds another builder's shape, moved and turned. */
+  add(o: GeoBuilder, m: THREE.Matrix4): this {
+    const v = new THREE.Vector3();
+    for (let i = 0; i < o.pos.length; i += 3) { v.set(o.pos[i]!, o.pos[i + 1]!, o.pos[i + 2]!).applyMatrix4(m); this.pos.push(v.x, v.y, v.z); }
+    for (const c of o.col) this.col.push(c);
+    return this;
+  }
   get empty(): boolean { return this.pos.length === 0; }
   build(): THREE.BufferGeometry {
     const g = new THREE.BufferGeometry();

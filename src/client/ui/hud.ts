@@ -1,6 +1,7 @@
-import type { CarState, RaceState } from '../../shared/types';
+import { TICK_RATE, type CarState, type RaceState } from '../../shared/types';
 import { formatTime, ranking, type Pose } from '../logic';
 import { hex, h } from './dom';
+import type { GearPanel } from './gear';
 import { lettering } from './glyphs';
 import { Minimap } from './minimap';
 
@@ -22,11 +23,17 @@ export class Hud {
   private readonly centre = h('div', { class: 'hud-centre' });
   private readonly toast = h('div', { class: 'hud-toast' });
   private readonly banner = h('div', { class: 'hud-banner', hidden: true });
+  /** Wreck screen: who did it and when it goes on. */
+  private readonly wreck = h('div', { class: 'hud-wreck', hidden: true });
+  private readonly wreckBy = h('p'); private readonly wreckLeft = h('div', { class: 'hud-wreck-left' });
+  private readonly flash = h('div', { class: 'hud-flash' });
+  private readonly effects = h('div', { class: 'hud-effects' });
   private readonly map: Minimap;
   private readonly seen = new Map<string, string>();
   private toastUntil = 0; private clock = 0; private frame = 0;
 
-  constructor(trackId: string, private readonly solo: boolean, small: boolean) {
+  constructor(trackId: string, private readonly solo: boolean, small: boolean, private readonly gear: GearPanel | null = null) {
+    this.wreck.append(lettering('Zerstört', { edge: '#12141a', fill: '#ff8a1f' }), h('div', { class: 'hud-wreck-row' }, this.wreckBy, this.wreckLeft));
     this.map = new Minimap(trackId, small ? 96 : 176, small ? 82 : 150);
     this.el = h('div', { class: `hud ${solo ? 'solo' : ''}` },
       h('div', { class: 'hud-tl' }, solo ? null : this.place, h('div', { class: 'hud-laps' }, h('small', {}, 'Runde'), this.lap)),
@@ -34,7 +41,7 @@ export class Hud {
       h('div', { class: 'hud-tr' }, this.corner, this.map.canvas),
       solo ? null : this.order,
       h('div', { class: 'hud-dash' }, this.nitroBar, h('div', { class: 'hud-gauge' }, this.speed, h('small', {}, 'km/h'), h('div', { class: 'rpm' }, this.rpm)), this.damageBar),
-      this.centre, this.toast, this.banner);
+      this.flash, gear?.bar, this.effects, this.centre, this.wreck, this.toast, this.banner);
   }
 
   private once(key: string, value: string | number | boolean, apply: () => void): void {
@@ -57,6 +64,18 @@ export class Hud {
       const last = me.lapTimes.at(-1);
       this.text('sub', this.sub, [last == null ? '' : `Letzte ${formatTime(last)}`, o.best == null ? '' : `Beste ${formatTime(o.best)}`].filter(Boolean).join('  ·  '));
     }
+    if (me && this.gear) {
+      this.gear.update(me, s.tick);
+      const wrecked = me.destroyedUntil > s.tick;
+      this.once('wreck', wrecked ? `${me.destroyedUntil}/${me.lastHitBy}` : '', () => {
+        this.wreck.hidden = !wrecked; this.toast.classList.toggle('mute', wrecked);
+        const by = s.cars.find((c) => c.id === me.lastHitBy);
+        this.wreckBy.textContent = by && by !== me ? `von ${by.name}` : '';
+      });
+      if (wrecked) this.once('wreckLeft', Math.ceil((me.destroyedUntil - s.tick) / TICK_RATE), () => this.wreckLeft.replaceChildren(lettering(String(Math.ceil((me.destroyedUntil - s.tick) / TICK_RATE)), { edge: '#12141a', fill: '#ffd23c' })));
+      const on = wrecked ? [] : [me.shieldUntil > s.tick && 'Schild', me.slowUntil > s.tick && 'Gebremst', me.jammedUntil > s.tick && 'Ausrüstung gestört', me.ropeUntil > s.tick && 'Seil zieht'].filter((t): t is string => !!t);
+      this.once('effects', on.join(), () => this.effects.replaceChildren(...on.map((t) => h('span', { class: t === 'Schild' || t === 'Seil zieht' ? 'good' : '' }, t))));
+    }
     if (!this.solo) {
       const list = ranking(s);
       this.once('order', list.map((c) => c.id).join(), () => this.order.replaceChildren(...list.map((c, i) =>
@@ -71,6 +90,11 @@ export class Hud {
     if (this.frame++ % 3 === 0) this.map.draw(s.cars, me?.id ?? -1, o.ghost);
   }
   message(text: string, seconds = 2.4): void { this.toast.textContent = text; this.toast.classList.add('show'); this.toastUntil = this.clock + seconds; }
+  /** Red edge of the screen when the own car is hit. */
+  hurt(strength: number): void {
+    this.flash.style.setProperty('--hurt', String(Math.min(1, 0.25 + strength * 1.6)));
+    this.flash.classList.remove('go'); void this.flash.offsetWidth; this.flash.classList.add('go');
+  }
   /** Permanent notice, e.g. while the host is away. */
   notice(text: string | null): void { this.banner.hidden = !text; this.banner.textContent = text ?? ''; }
 }

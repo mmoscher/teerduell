@@ -101,3 +101,24 @@ export function ghostPose(g: GhostLap, t: number): Pose | null {
   const p = (k: number): Pose => ({ x: g.frames[k * 4]!, y: g.frames[k * 4 + 1]!, h: g.frames[k * 4 + 2]!, heading: g.frames[k * 4 + 3]! });
   return lerpPose(p(i), p(i + 1), f - i);
 }
+
+/** Button whose short taps are never lost: a press lasts until it has been read and for a moment longer. */
+export class Press {
+  private held = false; private seen = true; private until = 0;
+  down(): void { if (!this.held) { this.held = true; this.seen = false; } }
+  up(): void { this.held = false; }
+  clear(): void { this.held = false; this.seen = true; this.until = 0; }
+  read(now: number): boolean {
+    if (!this.seen) { this.seen = true; this.until = now + 60; return true; }
+    return this.held || now < this.until;
+  }
+}
+/** Remembers how long a cooldown was when it began, so its ring can run from full to empty. */
+export class CooldownRing {
+  private until = 0; private span = 1;
+  /** 0 = ready, 1 = just used. */
+  update(until: number, tick: number): number {
+    if (until !== this.until) { if (until > tick) this.span = Math.max(1, until - tick); this.until = until; }
+    return clamp((until - tick) / this.span, 0, 1);
+  }
+}

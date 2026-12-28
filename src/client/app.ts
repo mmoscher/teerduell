@@ -1,8 +1,11 @@
-import { CARS, CUPS, TRACKS } from '../shared/content';
-import type { RaceSetup, RaceState } from '../shared/types';
+import { CARS, CUPS, getTrack, TRACKS } from '../shared/content';
+import { NO_INPUT, type RaceSetup, type RaceState } from '../shared/types';
 import { audio } from './audio';
 import { keepAwake, lockLandscape } from './device';
 import { Game, LocalRace, type RaceSource } from './game';
+import { earn, loadoutOf, rewardFor, TIME_TRIAL_REWARD } from './garage';
+import { garageScreen, rewardLine } from './garageScreen';
+import { helpScreen } from './help';
 import { InputManager } from './input';
 import { addCupRace, formatTime, type CupEntry, type GhostLap } from './logic';
 import type { NetClient } from './net/client';
@@ -128,12 +131,13 @@ export class App {
         button('Weiterfahren', resume, { class: 'big accent', first: true }),
         online ? null : button('Neu starten', () => this.restart(), { class: 'big' }),
         button('Einstellungen', () => this.go(settingsScreen(this, () => this.go(this.pauseScreen()))), { class: 'big' }),
+        button('Hilfe', () => this.go(helpScreen(() => this.go(this.pauseScreen()))), { class: 'big' }),
         online ? button(this.flow.isHost ? 'Raum für alle schließen' : 'Raum verlassen', () => this.flow.leave(), { class: 'big' }) : button('Rennen verlassen', () => this.title(), { class: 'big' })),
     ], [], 'dialog') };
   }
   private restart: () => void = () => {};
 
-  private setup(trackId: string, bots: number, laps: number | undefined, seed: number, names: readonly number[] = []): RaceSetup {
+  private setup(trackId: string, bots: number, laps: number | undefined, seed: number, names: readonly number[] = [], solo = false): RaceSetup {
     const shift = names[0] ?? seed % 8, car = chosenCar();
     // Rivals drive the other models, so the own car is easy to spot.
     const others = CARS.filter((c) => c.id !== car.specId);
@@ -141,35 +145,42 @@ export class App {
       const spec = others[(shift + i) % others.length]!;
       return { id: i + 1, name: RIVALS[(shift + i) % RIVALS.length]!, specId: spec.id, color: spec.color, isBot: true };
     });
-    drivers.push({ id: ME, name: settings.name, ...car, isBot: false });
-    return { trackId, seed, drivers, ...(laps ? { laps } : {}) };
+    drivers.push({ id: ME, name: settings.name, ...car, isBot: false, loadout: loadoutOf(car.specId) });
+    return { trackId, seed, drivers, items: !solo && settings.items, tuning: !solo && settings.tuning, ...(laps ? { laps } : {}) };
   }
+
+  /** Pays the reward once and returns the line for the results. */
+  private pay(s: RaceState, trackId: string): HTMLElement { const n = rewardFor(s, ME, getTrack(trackId).difficulty); earn(n); return rewardLine(n); }
+  /** Opens the garage on top of a results screen; the race behind it ends. */
+  private garageFrom(back: () => void): void { this.endRace(); this.go(garageScreen(this, back)); }
 
   startSingle(trackId: string, laps: number, bots: number): void {
     this.restart = () => this.startSingle(trackId, laps, bots);
     this.run(trackId, new LocalRace(this.setup(trackId, bots, laps, randomSeed()), ME), {
       onEnd: (s) => {
         const me = s.cars.find((c) => c.id === ME)!, lap = me.lapTimes.length ? Math.min(...me.lapTimes) : null;
-        const rec = recordTimes(trackId, me.specId, lap, null, laps);
-        this.go(frame('results', me.finishTime !== null ? `Platz ${me.place}` : 'Nicht im Ziel', () => this.title(), [
-          h('div', { class: 'panel' }, resultTable(s, ME)), rec.lap ? h('p', { class: 'record' }, `Neue beste Runde: ${formatTime(lap)}`) : null,
-        ], [button('Noch einmal', () => this.restart(), { class: 'go', first: true }), button('Andere Strecke', () => { this.endRace(); this.go(trackScreen(this, 'single')); }), button('Hauptmenü', () => this.title())], 'dialog wide'));
+        const rec = recordTimes(trackId, me.specId, lap, null, laps), paid = this.pay(s, trackId);
+        const show = () => this.go(frame('results', me.finishTime !== null ? `Platz ${me.place}` : 'Nicht im Ziel', () => this.title(), [
+          h('div', { class: 'panel' }, resultTable(s, ME)), h('div', { class: 'after' }, paid, rec.lap ? h('p', { class: 'record' }, `Neue beste Runde: ${formatTime(lap)}`) : null),
+        ], [button('Noch einmal', () => this.restart(), { class: 'go', first: true }), button('Garage', () => this.garageFrom(show)), button('Andere Strecke', () => { this.endRace(); this.go(trackScreen(this, 'single')); }), button('Hauptmenü', () => this.title())], 'dialog wide'));
+        show();
       },
     });
   }
 
   startTimeTrial(trackId: string): void {
     this.restart = () => this.startTimeTrial(trackId);
-    this.run(trackId, new LocalRace(this.setup(trackId, 0, undefined, 1), ME), {
+    this.run(trackId, new LocalRace(this.setup(trackId, 0, undefined, 1, [], true), ME), {
       solo: true, onEnd: (s, ghost) => {
         const me = s.cars.find((c) => c.id === ME)!, lap = me.lapTimes.length ? Math.min(...me.lapTimes) : null;
         const rec = recordTimes(trackId, me.specId, lap, me.finishTime, s.laps);
         if (ghost) saveGhost(trackId, ghost);
+        if (me.finishTime !== null) earn(TIME_TRIAL_REWARD);
         this.go(frame('results', 'Im Ziel', () => this.title(), [
           h('div', { class: 'panel times' },
             h('p', { class: 'total' }, h('span', {}, 'Gesamtzeit'), h('strong', {}, formatTime(me.finishTime)), rec.race ? h('em', {}, 'Bestzeit') : null),
             ...me.lapTimes.map((t, i) => h('p', {}, h('span', {}, `Runde ${i + 1}`), h('strong', {}, formatTime(t)), t === lap ? h('em', {}, rec.lap ? 'Neuer Rekord' : 'Beste') : null))),
-          ghost ? h('p', { class: 'record' }, 'Dein Geisterauto fährt ab jetzt diese Runde.') : null,
+          h('div', { class: 'after' }, me.finishTime !== null ? rewardLine(TIME_TRIAL_REWARD) : null, ghost ? h('p', { class: 'record' }, 'Dein Geisterauto fährt ab jetzt diese Runde.') : null),
         ], [button('Noch einmal', () => this.restart(), { class: 'go', first: true }), button('Andere Strecke', () => { this.endRace(); this.go(trackScreen(this, 'time')); }), button('Hauptmenü', () => this.title())], 'dialog wide'));
       },
     });
@@ -181,15 +192,15 @@ export class App {
     this.restart = () => this.cupRace(cupId, index, table, seed);
     this.run(trackId, new LocalRace(this.setup(trackId, 7, undefined, seed + index, [seed % 8]), ME), {
       onEnd: (s) => {
-        const next = addCupRace(table, s), last = index === cup.trackIds.length - 1, place = next.findIndex((e) => e.id === ME) + 1;
+        const next = addCupRace(table, s), last = index === cup.trackIds.length - 1, place = next.findIndex((e) => e.id === ME) + 1, paid = this.pay(s, trackId);
         if (last) recordTrophy(cupId, place);
-        const standings = () => this.go(frame('cup-table', last ? `Gesamtplatz ${place}` : cup.name, undefined, [
+        const standings = (): void => this.go(frame('cup-table', last ? `Gesamtplatz ${place}` : cup.name, undefined, [
           h('div', { class: 'panel' }, cupTable(next, ME)),
           last ? h('p', { class: 'record' }, place <= 3 ? `${['Gold', 'Silber', 'Bronze'][place - 1]} im ${cup.name}!` : `${cup.name} beendet. Für einen Pokal brauchst du Platz 3.`) : h('p', { class: 'hint' }, `${index + 1} von ${cup.trackIds.length} Rennen gefahren.`),
-        ], last ? [button('Hauptmenü', () => this.title(), { class: 'go', first: true }), button('Cup wiederholen', () => this.startCup(cupId))]
-          : [button(`Weiter: ${TRACKS.find((t) => t.id === cup.trackIds[index + 1])!.name}`, () => this.cupRace(cupId, index + 1, next, seed), { class: 'go', first: true }), button('Cup abbrechen', () => this.title())], 'dialog wide'));
+        ], last ? [button('Hauptmenü', () => this.title(), { class: 'go', first: true }), button('Garage', () => this.garageFrom(standings)), button('Cup wiederholen', () => this.startCup(cupId))]
+          : [button(`Weiter: ${TRACKS.find((t) => t.id === cup.trackIds[index + 1])!.name}`, () => this.cupRace(cupId, index + 1, next, seed), { class: 'go', first: true }), button('Garage', () => this.garageFrom(standings)), button('Cup abbrechen', () => this.title())], 'dialog wide'));
         const me = s.cars.find((c) => c.id === ME)!;
-        this.go(frame('results', me.finishTime !== null ? `Platz ${me.place}` : 'Nicht im Ziel', undefined, [h('div', { class: 'panel' }, resultTable(s, ME))], [button('Zum Punktestand', standings, { class: 'go', first: true })], 'dialog wide'));
+        this.go(frame('results', me.finishTime !== null ? `Platz ${me.place}` : 'Nicht im Ziel', undefined, [h('div', { class: 'panel' }, resultTable(s, ME)), h('div', { class: 'after' }, paid)], [button('Zum Punktestand', standings, { class: 'go', first: true })], 'dialog wide'));
       },
     });
   }
@@ -205,8 +216,8 @@ export class App {
   private startMenu(): void {
     const seed = randomSeed(), track = TRACKS[seed % TRACKS.length]!;
     const drivers = CARS.slice(0, 6).map((c, i) => ({ id: i + 1, name: RIVALS[i]!, specId: c.id, color: c.color, isBot: true }));
-    const race = new LocalRace({ trackId: track.id, laps: 99, seed, drivers }, -1);
-    for (let i = 0; i < 40; i++) race.update(1 / 6, { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false });
+    const race = new LocalRace({ trackId: track.id, laps: 99, seed, items: false, drivers }, -1);
+    for (let i = 0; i < 40; i++) race.update(1 / 6, NO_INPUT);
     this.menu = { race, view: new RaceView(this.stage, track.id, race.view.cars, -1, 'iso') };
     this.menuTimer = 45;
   }
@@ -234,7 +245,7 @@ export class App {
     // Previews use the same canvas and are painted over by the background below.
     this.screen?.frame?.(step);
     if (!this.menu || (this.menuTimer -= step) < 0) { this.stopMenu(); this.startMenu(); }
-    const m = this.menu!, idle = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
+    const m = this.menu!, idle = NO_INPUT;
     m.race.update(step, idle);
     const poses = new Map(m.race.view.cars.map((c) => [c.id, m.race.pose(c.id) ?? c]));
     m.view.update(step, m.race.view, poses, idle, [...m.race.view.cars].sort((a, b) => a.place - b.place)[2]!.id);

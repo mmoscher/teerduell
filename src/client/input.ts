@@ -1,11 +1,17 @@
 import type { CarInput } from '../shared/types';
-import { clamp } from './logic';
+import { clamp, Press } from './logic';
 
 export type NavAction = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back';
+
+export type FireRole = 'front' | 'rear' | 'special' | 'item';
+export const FIRE_ROLES: readonly FireRole[] = ['front', 'rear', 'special', 'item'];
+export const FIRE_KEYS: Record<FireRole, string> = { front: 'J', rear: 'K', special: 'L', item: 'E' };
+const PAD: Record<FireRole, number> = { front: 5, rear: 4, special: 1, item: 3 };
 
 /** Keyboard and gamepad. Driving is polled, menu actions are events. */
 export class InputManager {
   private keys = new Set<string>();
+  private readonly fire: Record<FireRole, Press> = { front: new Press(), rear: new Press(), special: new Press(), item: new Press() };
   private steer = 0;
   private padPrev: boolean[] = [];
   private padRepeat = 0;
@@ -26,6 +32,7 @@ export class InputManager {
         // Nothing the game uses may scroll the page or trigger browser shortcuts.
         if (/^(Arrow|Space|Tab|Page|Home|End|Quote|Slash|Backspace)/.test(e.code)) e.preventDefault();
         if (e.repeat) return;
+        for (const r of FIRE_ROLES) if (e.code === `Key${FIRE_KEYS[r]}`) this.fire[r].down();
         if (e.code === 'KeyC') this.onCamera();
         if (e.code === 'Escape' || e.code === 'KeyP') { e.preventDefault(); this.onPause(); }
         return;
@@ -42,6 +49,7 @@ export class InputManager {
     });
     window.addEventListener('keyup', (e) => {
       this.keys.delete(e.code);
+      for (const r of FIRE_ROLES) if (e.code === `Key${FIRE_KEYS[r]}`) this.fire[r].up();
       // A focused button would otherwise be clicked by the browser as well.
       if (e.code === 'Space' && !(e.target instanceof HTMLInputElement)) e.preventDefault();
     });
@@ -50,7 +58,7 @@ export class InputManager {
     document.addEventListener('visibilitychange', () => { if (document.hidden) lost(); });
   }
 
-  release(): void { this.keys.clear(); this.steer = 0; }
+  release(): void { this.keys.clear(); this.steer = 0; for (const r of FIRE_ROLES) this.fire[r].clear(); }
   setRacing(on: boolean): void { this.racing = on; this.release(); }
 
   private pad(): Gamepad | null {
@@ -64,7 +72,7 @@ export class InputManager {
     const now = p.buttons.map((b) => b.pressed);
     const hit = (i: number) => !!now[i] && !this.padPrev[i];
     if (this.racing) {
-      if (hit(3)) this.onCamera();
+      if (hit(8)) this.onCamera();
       if (hit(9)) this.onPause();
     } else {
       if (hit(0)) this.onNav('ok');
@@ -95,7 +103,7 @@ export class InputManager {
       if (p.buttons[15]?.pressed) target = -1;
       throttle = Math.max(throttle, p.buttons[7]?.value ?? 0);
       brake = Math.max(brake, p.buttons[6]?.value ?? 0);
-      handbrake ||= !!p.buttons[0]?.pressed || !!p.buttons[5]?.pressed;
+      handbrake ||= !!p.buttons[0]?.pressed;
       nitro ||= !!p.buttons[2]?.pressed;
     }
     if (analog) this.steer = target;
@@ -104,6 +112,7 @@ export class InputManager {
       const rate = target === 0 || Math.sign(target) !== Math.sign(this.steer) ? 11 : 6.5;
       this.steer += clamp(target - this.steer, -rate * dt, rate * dt);
     }
-    return { throttle, brake, steer: clamp(this.steer, -1, 1), handbrake, nitro };
+    const now = performance.now(), shot = (r: FireRole) => this.fire[r].read(now) || !!p?.buttons[PAD[r]]?.pressed;
+    return { throttle, brake, steer: clamp(this.steer, -1, 1), handbrake, nitro, front: shot('front'), rear: shot('rear'), special: shot('special'), item: shot('item') };
   }
 }

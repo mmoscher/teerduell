@@ -40,7 +40,7 @@ try {
   const t0 = Date.now(); await host.ctx.close();
   await until(bob, () => window.__teerduell.screen() !== 'race', null, 40_000); await sleep(200);
   console.log(`    Gastgeber weg: nach ${((Date.now() - t0) / 1000).toFixed(1)} s ${await screenOf(bob)}: ${(await bob.innerText('.layer')).replace(/\s+/g, ' ').slice(0, 200)}`); await shot(bob, 'host-weg');
-  const e4 = await Promise.race([error(bob), sleep(120_000).then(() => 'nichts')]); check('klare Meldung nach dem Ende', e4 !== 'nichts', `${((Date.now() - t0) / 1000).toFixed(0)} s: ${await screenOf(bob)}: ${e4}`); await shot(bob, 'host-weg-ende');
+  const e4 = await Promise.race([error(bob), sleep(120_000).then(() => 'nichts')]); check('klare Meldung nach dem Ende', /Der Gastgeber ist nicht mehr da/.test(e4), `${((Date.now() - t0) / 1000).toFixed(0)} s: ${await screenOf(bob)}: ${e4}`); await shot(bob, 'host-weg-ende');
   await bob.locator('.back').tap(); await toScreen(bob, 'title'); check('zurück zum Hauptmenü', true);
 
   // Host closes the room properly

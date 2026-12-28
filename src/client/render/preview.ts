@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { Loadout } from '../../shared/types';
 import { CarModel } from './cars';
 import { softDot } from './textures';
 import type { Stage } from './stage';
@@ -18,11 +19,11 @@ export class CarPreview {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(3.12, 0.05, 6, 64).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); this.scene.add(ring);
   }
   /** Renders with the shared WebGL canvas and copies the picture into a 2D canvas. */
-  draw(stage: Stage, dt: number, target: HTMLCanvasElement, specId: string, color: number): void {
+  draw(stage: Stage, dt: number, target: HTMLCanvasElement, specId: string, color: number, gear?: Loadout['gear']): void {
     const cw = target.clientWidth, ch = target.clientHeight;
     if (cw < 4 || ch < 4 || stage.lost) return;
-    const key = `${specId}/${color}`;
-    if (key !== this.key) { this.key = key; this.model?.dispose(); this.model = new CarModel(specId, color, { dot: softDot() }); this.scene.add(this.model.root); }
+    const key = `${specId}/${color}/${gear ? JSON.stringify(gear) : ''}`;
+    if (key !== this.key) { this.key = key; this.model?.dispose(); this.model = new CarModel(specId, color, { dot: softDot(), ...(gear ? { gear } : {}) }); this.scene.add(this.model.root); }
     const m = this.model!, r = stage.renderer, pr = r.getPixelRatio(), w = Math.min(cw, stage.width), h = Math.min(ch, stage.height);
     this.angle += dt * 0.55;
     m.place(0, 0, 0, this.angle, 0);

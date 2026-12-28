@@ -5,6 +5,9 @@ import type { RaceState, Theme } from '../shared/types';
 import type { App } from './app';
 import { audio } from './audio';
 import { canFullscreen, toggleFullscreen } from './device';
+import { garage, loadoutOf, paint } from './garage';
+import { garageScreen, purse } from './garageScreen';
+import { helpScreen } from './help';
 import { CUP_POINTS, formatTime, ranking, type CupEntry } from './logic';
 import { bestTimes, cupTrophies, saveSettings, settings, type Quality, type Steering } from './store';
 import { button, h, hex, stepper } from './ui/dom';
@@ -36,10 +39,15 @@ export function titleScreen(app: App): Screen {
       button('Mit Freunden online', () => app.online(), { class: 'big accent' }),
       button('Cup', () => app.go(cupScreen(app)), { class: 'big' }),
       button('Zeitfahren', () => app.go(trackScreen(app, 'time')), { class: 'big' }),
+      button('Garage', () => app.go(garageScreen(app, () => app.title())), { class: 'big' }),
+      button('Hilfe', () => app.go(helpScreen(() => app.title())), { class: 'big' }),
       button('Einstellungen', () => app.go(settingsScreen(app, () => app.title())), { class: 'big' }),
-      canFullscreen() ? button('Vollbild', () => void toggleFullscreen(), { class: 'big only-touch' }) : null));
+      canFullscreen() ? button('Vollbild', () => void toggleFullscreen(), { class: 'big only-touch' }) : null), purse());
   return { name: 'title', el };
 }
+
+/** The two race options, for single races and cups; the lobby has its own copy bound to the room. */
+export const raceOptions = () => ([['Items und Ausrüstung', 'items'], ['Tuning', 'tuning']] as const).map(([label, key]) => stepper(label, () => (settings[key] ? 'An' : 'Aus'), () => saveSettings({ [key]: !settings[key] })).el);
 
 let lastTrack = TRACKS[0]!.id, lastLaps = 0, lastBots = 5;
 export function trackScreen(app: App, mode: 'single' | 'time' | 'lobby', done?: (trackId: string) => void, cancel?: () => void, current?: string): Screen {
@@ -48,6 +56,7 @@ export function trackScreen(app: App, mode: 'single' | 'time' | 'lobby', done?: 
   const detail = h('aside', { class: 'detail panel' });
   const laps = stepper('Runden', () => String(lastLaps || getTrack(lastTrack).laps), (d) => { lastLaps = Math.min(10, Math.max(1, (lastLaps || getTrack(lastTrack).laps) + d)); });
   const bots = stepper('Gegner', () => String(lastBots), (d) => { lastBots = Math.min(7, Math.max(0, lastBots + d)); });
+  const options = raceOptions();
   const select = (id: string) => {
     if (id !== lastTrack) lastLaps = 0;
     lastTrack = id; laps.refresh();
@@ -57,7 +66,7 @@ export function trackScreen(app: App, mode: 'single' | 'time' | 'lobby', done?: 
       h('p', { class: 'facts' }, `${THEME_NAMES[t.theme]}, ${Math.round(getGeometry(id).length / 10) * 10} m`), h('p', { class: 'facts' }, 'Schwierigkeit ', level(t.difficulty)),
       mode === 'lobby' ? null : h('p', { class: 'facts' }, `Beste Runde: ${b?.lap ? formatTime(b.lap) : 'noch keine'}`),
       mode === 'time' && b?.race ? h('p', { class: 'facts' }, `Bestes Rennen: ${formatTime(b.race)}`) : null,
-      mode === 'single' ? laps.el : null, mode === 'single' ? bots.el : null];
+      mode === 'single' ? laps.el : null, mode === 'single' ? bots.el : null, ...(mode === 'single' ? options : [])];
     detail.replaceChildren(...parts.filter((p) => p !== null));
   };
   const next = () => {
@@ -87,11 +96,23 @@ export function chosenCar(): { specId: string; color: number } {
   let spec = CARS.find((c) => c.id === settings.specId);
   // New players start with a random car, so a group of friends is not all the same.
   if (!spec) { spec = CARS[Math.floor(Math.random() * CARS.length)]!; saveSettings({ specId: spec.id }); }
-  return { specId: spec.id, color: settings.color >= 0 ? settings.color : spec.color };
+  return { specId: spec.id, color: garage.cars[spec.id]!.color >= 0 ? garage.cars[spec.id]!.color : spec.color };
+}
+/** Paint colours of one car; the first is the factory paint. */
+export function swatches(specId: string): HTMLElement {
+  const el = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Farbe' });
+  const fill = () => {
+    const cur = garage.cars[specId]!.color, own = getCar(specId).color;
+    el.replaceChildren(...[-1, ...COLORS].map((c) => {
+      const b = button('', () => { paint(specId, c); const i = [...el.children].indexOf(b); fill(); (el.children[i] as HTMLElement).focus(); }, { class: `swatch ${c === cur ? 'sel' : ''}`, label: c < 0 ? 'Werksfarbe' : `Farbe ${hex(c)}` });
+      b.style.setProperty('--c', hex(c < 0 ? own : c)); if (c < 0) b.append('W'); return b;
+    }));
+  };
+  fill(); return el;
 }
 export function carScreen(app: App, back: () => void, action: string, done: () => void): Screen {
   const canvas = h('canvas', { class: 'car-preview' }), name = h('h2'), blurb = h('p', { class: 'blurb' }), stats = h('div', { class: 'stats' });
-  const swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': 'Farbe' });
+  const colors = h('div');
   const buttons = CARS.map((c) => {
     const b = button(c.name, () => pick(c.id), { class: 'car', first: c.id === chosenCar().specId });
     b.addEventListener('focus', () => pick(c.id)); return b;
@@ -102,27 +123,20 @@ export function carScreen(app: App, back: () => void, action: string, done: () =
     name.textContent = c.name; blurb.textContent = c.blurb;
     stats.replaceChildren(...STATS.map(([label, f]) => h('div', { class: 'stat' }, h('span', {}, label), h('div', { class: 'track' }, h('i', { style: `transform:scaleX(${Math.min(1, Math.max(0.06, f(c))).toFixed(2)})` })))));
     buttons.forEach((b, i) => b.classList.toggle('sel', CARS[i]!.id === id));
-    paint();
-  };
-  const paint = () => {
-    const cur = settings.color, own = getCar(chosenCar().specId).color;
-    swatches.replaceChildren(...[-1, ...COLORS].map((c) => {
-      const b = button('', () => { saveSettings({ color: c }); const i = [...swatches.children].indexOf(b); paint(); (swatches.children[i] as HTMLElement).focus(); }, { class: `swatch ${c === cur ? 'sel' : ''}`, label: c < 0 ? 'Werksfarbe' : `Farbe ${hex(c)}` });
-      b.style.setProperty('--c', hex(c < 0 ? own : c)); if (c < 0) b.append('W'); return b;
-    }));
+    colors.replaceChildren(swatches(id));
   };
   pick(chosenCar().specId);
   const s = frame('car', 'Auto', back, [
     h('div', { class: 'list cars' }, ...buttons),
-    h('div', { class: 'detail panel car-detail' }, canvas, h('div', { class: 'car-info' }, name, blurb, stats, swatches)),
-  ], [button(action, done, { class: 'go' })], 'split car-screen');
-  return { ...s, frame: (dt) => { const c = chosenCar(); app.preview.draw(app.stage, dt, canvas, c.specId, c.color); } };
+    h('div', { class: 'detail panel car-detail' }, canvas, h('div', { class: 'car-info' }, name, blurb, stats, colors)),
+  ], [button(action, done, { class: 'go' }), button('Garage', () => app.go(garageScreen(app, () => app.go(carScreen(app, back, action, done)))))], 'split car-screen');
+  return { ...s, frame: (dt) => { const c = chosenCar(); app.preview.draw(app.stage, dt, canvas, c.specId, c.color, loadoutOf(c.specId).gear); } };
 }
 
 export function cupScreen(app: App): Screen {
   const trophies = cupTrophies();
   const medal = (p?: number) => (p && p <= 3 ? h('span', { class: `medal m${p}` }, `${p}. Platz`) : p ? h('span', { class: 'medal' }, `${p}. Platz`) : null);
-  return frame('cup', 'Cup', () => app.title(), [h('div', { class: 'cups' }, ...CUPS.map((cup, i) => button(h('span', { class: 'cup-in' },
+  return frame('cup', 'Cup', () => app.title(), [h('div', { class: 'options' }, ...raceOptions()), h('div', { class: 'cups' }, ...CUPS.map((cup, i) => button(h('span', { class: 'cup-in' },
     h('strong', {}, cup.name), medal(trophies[cup.id]),
     h('span', { class: 'cup-maps' }, ...cup.trackIds.map((id) => h('span', {}, mapOf(id, 92, 60), h('small', {}, getTrack(id).name))))),
   () => app.go(carScreen(app, () => app.go(cupScreen(app)), 'Cup starten', () => app.startCup(cup.id))), { class: 'cup-card', first: i === 0 }))),
@@ -146,7 +160,7 @@ export function settingsScreen(app: App, back: () => void): Screen {
   const toggle = (label: string, key: 'autoThrottle' | 'haptics', text: [string, string]) => stepper(label, () => (settings[key] ? text[0] : text[1]), () => { saveSettings({ [key]: !settings[key] }); if (key === 'haptics') vibrate(40); }).el;
   const keys: [string, string, string][] = [
     ['Gas', '↑ oder W', 'RT'], ['Bremse, rückwärts', '↓ oder S', 'LT'], ['Lenken', '← → oder A D', 'Linker Stick'], ['Handbremse, Drift', 'Leertaste', 'A'],
-    ['Nitro', 'Umschalt', 'X'], ['Kamera wechseln', 'C', 'Y'], ['Pause', 'Esc oder P', 'Start'],
+    ['Nitro', 'Umschalt', 'X'], ['Ausrüstung vorn (halten)', 'J', 'RB'], ['Ausrüstung hinten', 'K', 'LB'], ['Spezial', 'L', 'B'], ['Item aus der Kiste', 'E', 'Y'], ['Kamera wechseln', 'C', 'Select'], ['Pause', 'Esc oder P', 'Start'],
   ];
   return frame('settings', 'Einstellungen', () => { app.applySettings(); back(); }, [
     h('div', { class: 'panel set' }, h('h2', {}, 'Ton und Bild'), volume('Musik', 'music'), volume('Effekte', 'sfx'),
@@ -154,7 +168,7 @@ export function settingsScreen(app: App, back: () => void): Screen {
       stepper('Kamera', () => (settings.chase ? 'Hinter dem Auto' : 'Schräg von oben'), () => saveSettings({ chase: !settings.chase })).el,
       canFullscreen() ? button('Vollbild umschalten', () => void toggleFullscreen()) : null),
     h('div', { class: 'panel set' }, h('h2', {}, 'Touch-Steuerung'), steer.el, toggle('Gas', 'autoThrottle', ['Automatisch', 'Eigene Taste']), toggle('Vibration', 'haptics', ['An', 'Aus']), note,
-      h('p', { class: 'hint' }, 'Links lenken, rechts bremsen, driften und Nitro zünden. Beide Daumen dürfen gleichzeitig drücken.')),
+      h('p', { class: 'hint' }, 'Links lenken, rechts bremsen, driften, Nitro zünden und Ausrüstung auslösen. Beide Daumen dürfen gleichzeitig drücken.')),
     h('div', { class: 'panel set keys-panel' }, h('h2', {}, 'Tasten und Gamepad'), h('table', { class: 'keys' }, h('thead', {}, h('tr', {}, h('th', {}, 'Aktion'), h('th', {}, 'Tastatur'), h('th', {}, 'Gamepad'))),
       h('tbody', {}, ...keys.map(([a, k, g]) => h('tr', {}, h('td', {}, a), h('td', {}, k), h('td', {}, g)))))),
     h('p', { class: 'hint wide' }, h('a', { href: './lizenzen.txt', target: '_blank', rel: 'noopener', 'data-f': 'x' }, 'Lizenzen')),
@@ -164,10 +178,10 @@ export function settingsScreen(app: App, back: () => void): Screen {
 /** Finishing order; `points` adds the cup columns. */
 export function resultTable(s: RaceState, meId: number): HTMLElement {
   const list = ranking(s), first = list[0]?.finishTime ?? null;
-  return h('table', { class: 'results' }, h('thead', {}, h('tr', {}, ...['', 'Name', 'Zeit', 'Beste Runde'].map((t) => h('th', {}, t)))), h('tbody', {}, ...list.map((c, i) => h('tr', { class: c.id === meId ? 'me' : '' },
+  return h('table', { class: 'results race' }, h('thead', {}, h('tr', {}, ...['', 'Name', 'Zeit', 'Beste Runde', ...(s.items ? ['Treffer', 'Wracks'] : [])].map((t) => h('th', {}, t)))), h('tbody', {}, ...list.map((c, i) => h('tr', { class: c.id === meId ? 'me' : '' },
     h('td', { class: 'pos' }, String(i + 1)), h('td', { class: 'who' }, h('em', { style: `background:${hex(c.color)}` }), c.name, h('small', {}, getCar(c.specId).name)),
     h('td', { class: 'num' }, c.finishTime === null ? 'nicht im Ziel' : i === 0 || first === null ? formatTime(c.finishTime) : `+${(c.finishTime - first).toFixed(2).replace('.', ',')}`),
-    h('td', { class: 'num' }, c.lapTimes.length ? formatTime(Math.min(...c.lapTimes)) : '–')))));
+    h('td', { class: 'num' }, c.lapTimes.length ? formatTime(Math.min(...c.lapTimes)) : '–'), s.items ? h('td', { class: 'num' }, String(c.hits)) : null, s.items ? h('td', { class: 'num' }, String(c.wrecks)) : null))));
 }
 export function cupTable(table: readonly CupEntry[], meId: number): HTMLElement {
   return h('table', { class: 'results' }, h('thead', {}, h('tr', {}, ...['', 'Name', 'Rennen', 'Punkte'].map((t) => h('th', {}, t)))), h('tbody', {}, ...table.map((c, i) => h('tr', { class: c.id === meId ? 'me' : '' },

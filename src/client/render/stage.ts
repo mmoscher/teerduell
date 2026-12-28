@@ -4,9 +4,9 @@ import { settings } from '../store';
 
 export interface Tier { ratio: number; shadow: number; detail: number; particles: number; antialias: boolean }
 const TIERS: Record<'niedrig' | 'mittel' | 'hoch', Tier> = {
-  niedrig: { ratio: 1, shadow: 0, detail: 0.45, particles: 160, antialias: false },
-  mittel: { ratio: 1.5, shadow: 1024, detail: 0.7, particles: 320, antialias: true },
-  hoch: { ratio: 2, shadow: 2048, detail: 1, particles: 600, antialias: true },
+  niedrig: { ratio: 1, shadow: 0, detail: 0.45, particles: 240, antialias: false },
+  mittel: { ratio: 1.5, shadow: 1024, detail: 0.7, particles: 420, antialias: true },
+  hoch: { ratio: 2, shadow: 2048, detail: 1, particles: 700, antialias: true },
 };
 export const isTouchDevice = (): boolean => matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches);
 

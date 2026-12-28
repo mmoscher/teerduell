@@ -1,10 +1,12 @@
 import * as THREE from 'three';
+import type { Loadout } from '../../shared/types';
 import { GeoBuilder } from './builder';
+import { gearGeometry, mountsOf, type Mounts } from './gear';
 import { nameTexture } from './textures';
 
 type P2 = [number, number];
 type Sec = { x: number; p: P2[] };
-interface Body { paint: THREE.BufferGeometry; trim: THREE.BufferGeometry; lamps: THREE.BufferGeometry; brakes: THREE.BufferGeometry; wheels: Wheel[]; exhausts: [number, number, number][]; glow?: number }
+interface Body { paint: THREE.BufferGeometry; trim: THREE.BufferGeometry; lamps: THREE.BufferGeometry; brakes: THREE.BufferGeometry; wheels: Wheel[]; exhausts: [number, number, number][]; glow?: number; mounts: Mounts; dented: [THREE.BufferGeometry, THREE.BufferGeometry][] }
 interface Wheel { x: number; z: number; r: number; w: number; front: boolean }
 interface Parts { p: GeoBuilder; t: GeoBuilder; l: GeoBuilder; b: GeoBuilder }
 
@@ -133,9 +135,26 @@ function getBody(specId: string): Body {
   const o: Parts = { p: new GeoBuilder().color(0xffffff), t: new GeoBuilder(), l: new GeoBuilder(), b: new GeoBuilder() };
   const make = BODIES[specId] ?? BODIES[ORDER[[...specId].reduce((a, c) => a + c.charCodeAt(0), 0) % ORDER.length]!]!;
   const info = make(o);
-  b = { paint: o.p.build(), trim: o.t.build(), lamps: o.l.build(), brakes: o.b.build(), ...info };
+  const paint = o.p.build(), trim = o.t.build();
+  b = { paint, trim, lamps: o.l.build(), brakes: o.b.build(), mounts: mountsOf([paint, trim], info.wheels[0]!.x, info.wheels[2]!.x), dented: [], ...info };
   bodies.set(specId, b);
   return b;
+}
+/** Copy of a body part with dents and scratches. The shift depends only on the place, so neighbouring panels stay closed. */
+function dent(from: THREE.BufferGeometry, depth: number): THREE.BufferGeometry {
+  const g = from.clone(), p = g.getAttribute('position'), c = g.getAttribute('color');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = Math.max(0, Math.sin(x * 2.9 + 0.7) * Math.cos(z * 2.3 + y * 1.7 + 0.4) + 0.45 * Math.sin(y * 5.1 + x * 4.3 + z * 1.9));
+    p.setXYZ(i, x - Math.sign(x) * k * depth * Math.min(1, Math.abs(x) / 1.4), y - k * depth * Math.min(1, Math.max(0, y - 0.4)), z - Math.sign(z) * k * depth * 1.1 * Math.min(1, Math.abs(z)));
+    const dark = 1 - Math.min(0.62, k * depth * 2.3); c.setXYZ(i, c.getX(i) * dark, c.getY(i) * dark, c.getZ(i) * dark);
+  }
+  g.computeVertexNormals(); return g;
+}
+const DENTS = [0, 0.16, 0.27, 0.42];
+/** Body for a damage stage: 0 whole, 1 dents, 2 heavy dents, 3 wreck. */
+function dentedBody(b: Body, stage: number): [THREE.BufferGeometry, THREE.BufferGeometry] {
+  return stage === 0 ? [b.paint, b.trim] : b.dented[stage] ??= [dent(b.paint, DENTS[stage]!), dent(b.trim, DENTS[stage]!)];
 }
 const wheelCache = new Map<string, THREE.BufferGeometry>();
 function wheelGeo(r: number, w: number): THREE.BufferGeometry {
@@ -148,9 +167,11 @@ function wheelGeo(r: number, w: number): THREE.BufferGeometry {
   return g;
 }
 const flameGeo = new GeoBuilder().color(0x4fc8ff).cyl(0, 0, 0, 0.17, 0, 1.5, 8, false).color(0xfff6d0).cyl(0, 0, 0, 0.1, 0, 0.8, 8, false).build().rotateZ(Math.PI / 2);
+/** Flames that lick out of the bonnet. */
+const blazeGeo = new GeoBuilder().color(0xff5a1a).cyl(0, 0, 0, 0.34, 0, 1.15, 6, false).color(0xe8413c).cyl(-0.4, 0, 0.3, 0.24, 0, 0.8, 5, false).cyl(-0.35, 0, -0.3, 0.26, 0, 0.9, 5, false).color(0xffd34a).cyl(0.24, 0, 0.05, 0.22, 0, 0.75, 5, false).cyl(-0.1, 0, 0.36, 0.17, 0, 0.6, 5, false).build();
 const blobGeo = new THREE.PlaneGeometry(5.4, 3).rotateX(-Math.PI / 2);
 
-export interface CarLook { steer: number; braking: boolean; nitro: boolean; speed: number; lateral: number; accel: number; damage: number; lightsOn: boolean }
+export interface CarLook { steer: number; braking: boolean; nitro: boolean; speed: number; lateral: number; accel: number; damage: number; lightsOn: boolean; wreck?: boolean; protect?: boolean }
 
 /** One car: body, wheels, lamps, flames, optional name tag. */
 export class CarModel {
@@ -165,10 +186,16 @@ export class CarModel {
   private readonly brakeMat: THREE.MeshBasicMaterial;
   private readonly paintMat: THREE.MeshPhongMaterial;
   private readonly tag: THREE.Sprite | null = null;
+  private readonly shape: { paint: THREE.Mesh[]; trim: THREE.Mesh; lamps: THREE.Mesh };
+  private readonly data: Body;
+  private readonly hubs: THREE.Group[] = [];
+  private readonly gear: THREE.BufferGeometry | null = null;
+  private readonly blaze: THREE.Mesh;
+  private stage = 0; private clock = 0;
   private roll = 0; private pitch = 0;
 
-  constructor(specId: string, readonly color: number, o: { name?: string; ghost?: boolean; dot?: THREE.Texture; silhouette?: boolean } = {}) {
-    const b = getBody(specId);
+  constructor(specId: string, readonly color: number, o: { name?: string; ghost?: boolean; dot?: THREE.Texture; silhouette?: boolean; gear?: Loadout['gear'] } = {}) {
+    const b = this.data = getBody(specId);
     this.wheels = b.wheels; this.exhausts = b.exhausts;
     const fade = o.ghost ? { transparent: true, opacity: 0.38, depthWrite: false } : {};
     const mat = <T extends THREE.Material>(m: T): T => { this.mats.push(m); return m; };
@@ -179,19 +206,21 @@ export class CarModel {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material, parent: THREE.Object3D) => {
       const k = new THREE.Mesh(g, m); k.castShadow = !o.ghost; k.renderOrder = 9; k.userData.sharedGeometry = true; parent.add(k); return k;
     };
-    mesh(b.paint, this.paintMat, this.body); mesh(b.trim, trim, this.body); mesh(b.lamps, lamp, this.body); mesh(b.brakes, this.brakeMat, this.body);
+    this.shape = { paint: [mesh(b.paint, this.paintMat, this.body)], trim: mesh(b.trim, trim, this.body), lamps: mesh(b.lamps, lamp, this.body) }; mesh(b.brakes, this.brakeMat, this.body);
+    if (o.gear && (this.gear = gearGeometry(o.gear, b.mounts))) mesh(this.gear, trim, this.body);
     if (o.silhouette) {
       // Shows the own car as a flat shape while a bridge or building hides it.
       const s = mat(new THREE.MeshBasicMaterial({ color: 0xffb347, depthFunc: THREE.GreaterDepth, depthWrite: false }));
-      const k = mesh(b.paint, s, this.body); k.renderOrder = 8; k.castShadow = false;
+      const k = mesh(b.paint, s, this.body); k.renderOrder = 8; k.castShadow = false; this.shape.paint.push(k);
     }
     this.root.add(this.body);
     for (const w of b.wheels) {
-      const hub = new THREE.Group(); hub.position.set(w.x, w.r, w.z); this.root.add(hub);
+      const hub = new THREE.Group(); hub.position.set(w.x, w.r, w.z); this.root.add(hub); this.hubs.push(hub);
       this.spin.push(mesh(wheelGeo(w.r, w.w), trim, hub)); if (w.front) this.steerable.push(hub);
     }
     const flame = mat(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
     for (const e of b.exhausts) { const f = mesh(flameGeo, flame, this.body); f.position.set(...e); f.castShadow = false; f.visible = false; f.renderOrder = 12; this.flames.push(f); }
+    this.blaze = mesh(blazeGeo, lamp, this.body); this.blaze.position.set(b.mounts.front[0] + 0.15, b.mounts.front[1] - 0.1, 0); this.blaze.castShadow = false; this.blaze.visible = false;
     if (o.dot && !o.ghost) {
       const under = mat(new THREE.MeshBasicMaterial({ map: o.dot, color: b.glow ?? 0x000000, transparent: true, opacity: b.glow ? 0.75 : 0.5, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -14 }));
       const k = mesh(blobGeo, under, this.root); k.position.y = 0.05; k.castShadow = false; k.renderOrder = 7; if (b.glow) k.scale.set(1.12, 1, 1.35);
@@ -208,7 +237,24 @@ export class CarModel {
     this.root.position.set(x, h, -y);
     this.root.rotation.set(0, heading, slope, 'YZX');
   }
+  /** 0 whole, 1 dents, 2 heavy dents, 3 wreck. */
+  private setStage(stage: number): void {
+    if (stage === this.stage) return;
+    this.stage = stage;
+    const [paint, trim] = dentedBody(this.data, stage), dead = stage === 3;
+    for (const m of this.shape.paint) m.geometry = paint;
+    this.shape.trim.geometry = trim; this.shape.lamps.visible = stage < 2;
+    this.hubs.forEach((k, i) => { const w = this.wheels[i]!; k.rotation.x = dead ? Math.sign(w.z) * (0.5 + i * 0.12) : 0; k.position.set(w.x, dead ? w.r * 0.8 : w.r, w.z + (dead ? Math.sign(w.z) * 0.18 : 0)); });
+  }
   update(dt: number, l: CarLook): void {
+    this.setStage(l.wreck ? 3 : l.damage >= 0.6 ? 2 : l.damage >= 0.3 ? 1 : 0);
+    this.clock += dt;
+    this.blaze.visible = !!l.wreck || l.damage >= 0.85;
+    if (this.blaze.visible) { this.blaze.scale.set(1.35, 1.15 + 0.3 * Math.sin(this.clock * 31) + 0.2 * Math.sin(this.clock * 47), 1); this.blaze.rotation.y = this.clock * 5; }
+    // Freshly returned cars blink.
+    this.body.visible = !l.protect || this.clock % 0.24 < 0.16;
+    for (const k of this.hubs) k.visible = this.body.visible;
+    if (l.wreck) { this.body.rotation.set(0.12, 0, -0.07); this.body.position.y = -0.14; for (const f of this.flames) f.visible = false; this.brakeMat.color.setHex(0x240c0a); this.paintMat.color.setHex(this.color).multiplyScalar(0.24); this.paintMat.shininess = 2; return; }
     const k = Math.min(1, dt * 9);
     this.roll += (Math.max(-0.13, Math.min(0.13, l.lateral * 0.011)) - this.roll) * k;
     this.pitch += (Math.max(-0.07, Math.min(0.07, l.accel * 0.004)) - this.pitch) * k;
@@ -225,5 +271,6 @@ export class CarModel {
     this.root.removeFromParent();
     (this.tag?.material.map as THREE.Texture | undefined)?.dispose();
     for (const m of this.mats) m.dispose();
+    this.gear?.dispose();
   }
 }

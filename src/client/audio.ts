@@ -1,5 +1,5 @@
 /** All sound is synthesised at runtime with WebAudio. */
-import type { CarState } from '../shared/types';
+import type { CarState, ItemKind } from '../shared/types';
 import { clamp, engineState, rng } from './logic';
 import { settings } from './store';
 
@@ -125,6 +125,41 @@ export class AudioEngine {
   land(): void { this.burst(0.15, 500, 0.5); }
   lap(): void { this.run([660, 880, 1320], 0.08, 0.16, 0.1); }
   finish(won: boolean): void { this.run(won ? [523, 659, 784, 1047, 784, 1047] : [523, 494, 440, 392], 0.13, 0.3, 0.13, true); }
+
+  // ---- gear ----
+  /** `volume` 0..1 falls with the distance to the own car. */
+  use(kind: ItemKind, volume = 1): void {
+    const v = clamp(volume, 0, 1), t = this.ctx?.currentTime ?? 0; if (v < 0.04) return;
+    switch (kind) {
+      case 'bolts': this.burst(0.05, 3200, 0.3 * v, 'bandpass'); this.tone(880, 0.05, { gain: 0.07 * v, to: 330 }); break;
+      case 'cone': this.tone(330, 0.24, { type: 'triangle', gain: 0.35 * v, to: 880 }); this.burst(0.18, 1100, 0.35 * v, 'bandpass'); break;
+      case 'tyre': this.tone(110, 0.5, { type: 'triangle', gain: 0.5 * v, to: 210 }); this.burst(0.45, 420, 0.45 * v, 'bandpass'); break;
+      case 'tar': this.burst(0.35, 420, 0.6 * v); this.tone(190, 0.32, { type: 'sine', gain: 0.4 * v, to: 60 }); break;
+      case 'plate': this.burst(0.12, 900, 0.5 * v); for (let i = 0; i < 6; i++) this.tone(95, 0.05, { gain: 0.16 * v, at: t + 0.08 + i * 0.055 }); break;
+      case 'horn': for (const f of [233, 294, 349]) this.tone(f, 0.55, { type: 'sawtooth', gain: 0.17 * v }); this.burst(0.5, 700, 0.35 * v, 'bandpass'); break;
+      case 'spring': this.tone(170, 0.34, { type: 'triangle', gain: 0.4 * v, to: 760 }); this.tone(340, 0.3, { gain: 0.06 * v, to: 1500, at: t + 0.03 }); break;
+      case 'rope': this.burst(0.2, 2400, 0.3 * v, 'bandpass'); for (let i = 0; i < 5; i++) this.tone(420 + i * 40, 0.05, { type: 'triangle', gain: 0.18 * v, at: t + 0.1 + i * 0.07 }); break;
+      case 'radar': this.burst(0.08, 5200, 0.55 * v, 'highpass'); this.tone(1900, 0.6, { type: 'sine', gain: 0.16 * v, to: 5200, at: t + 0.05 }); break;
+      case 'service': for (let i = 0; i < 4; i++) { this.burst(0.05, 2600, 0.3 * v, 'bandpass', t + i * 0.08); this.tone(440 * 1.25 ** i, 0.16, { type: 'triangle', gain: 0.2 * v, at: t + i * 0.08 }); } break;
+      case 'jammer': for (let i = 0; i < 7; i++) this.tone(i % 2 ? 1300 : 460, 0.07, { type: 'sawtooth', gain: 0.1 * v, to: i % 2 ? 500 : 900, at: t + i * 0.06 }); break;
+    }
+  }
+  pickup(): void { this.run([740, 988, 1245], 0.055, 0.12, 0.1); this.burst(0.08, 4200, 0.16, 'highpass'); }
+  /** `damage` 0..1 as dealt; light hits tick, heavy ones crash. */
+  hit(damage: number, volume = 1): void {
+    const k = clamp(damage / 0.35, 0.08, 1), v = clamp(volume, 0, 1);
+    if (k < 0.2) { this.tone(1500, 0.05, { type: 'triangle', gain: 0.18 * v, to: 900 }); this.burst(0.04, 4000, 0.16 * v, 'bandpass'); return; }
+    this.collision(k, v); this.burst(0.2 + k * 0.25, 500 + k * 500, 0.5 * k * v); this.tone(420, 0.14 + k * 0.1, { type: 'square', gain: 0.1 * v, to: 120 });
+  }
+  blocked(volume = 1): void { this.tone(1100, 0.3, { type: 'triangle', gain: 0.22 * volume, to: 1700 }); this.tone(1650, 0.35, { type: 'sine', gain: 0.12 * volume }); }
+  explosion(volume = 1): void {
+    const v = clamp(volume, 0, 1), t = this.ctx?.currentTime ?? 0; if (v < 0.04) return;
+    this.burst(0.9, 700, 0.95 * v); this.burst(0.25, 3000, 0.5 * v, 'bandpass'); this.tone(150, 0.8, { type: 'sine', gain: 0.9 * v, to: 28 });
+    for (let i = 0; i < 4; i++) this.tone(900 + i * 370, 0.08, { type: 'triangle', gain: 0.07 * v, to: 500, at: t + 0.3 + i * 0.11 });
+  }
+  respawn(volume = 1): void { this.tone(260, 0.45, { type: 'triangle', gain: 0.28 * volume, to: 1040 }); this.tone(520, 0.4, { type: 'sine', gain: 0.16 * volume, to: 1560, at: (this.ctx?.currentTime ?? 0) + 0.12 }); }
+  empty(): void { this.tone(150, 0.07, { gain: 0.08 }); }
+  coins(): void { this.run([1175, 1568, 1175, 1760], 0.07, 0.1, 0.07); }
 
   // ---- continuous race sounds ----
   startRace(): void {

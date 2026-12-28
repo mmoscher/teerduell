@@ -8,30 +8,32 @@ export interface Settings {
   music: number; sfx: number; quality: Quality;
   name: string; specId: string; color: number; chase: boolean;
   steering: Steering; autoThrottle: boolean; haptics: boolean;
+  /** Race options of single races and cups. */
+  items: boolean; tuning: boolean;
 }
 const DEFAULTS: Settings = {
   music: 0.6, sfx: 0.8, quality: 'auto', name: '', specId: '', color: -1, chase: false,
-  steering: 'tasten', autoThrottle: true, haptics: true,
+  steering: 'tasten', autoThrottle: true, haptics: true, items: true, tuning: true,
 };
 
-function read<T>(key: string, fallback: T): T {
+export function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(`teerduell.${key}`);
     return raw ? (JSON.parse(raw) as T) ?? fallback : fallback;
   } catch { return fallback; }
 }
-function write(key: string, value: unknown): boolean {
+export function save(key: string, value: unknown): boolean {
   try { localStorage.setItem(`teerduell.${key}`, JSON.stringify(value)); return true; } catch { return false; }
 }
 
-export const settings: Settings = { ...DEFAULTS, ...read<Partial<Settings>>('settings', {}) };
+export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
 export function saveSettings(patch: Partial<Settings>): void {
   Object.assign(settings, patch);
-  write('settings', settings);
+  save('settings', settings);
 }
 
 export interface BestTime { lap: number | null; race: number | null; laps: number; specId: string }
-export const bestTimes = (): Record<string, BestTime> => read('best', {});
+export const bestTimes = (): Record<string, BestTime> => load('best', {});
 /** Returns which records were broken. */
 export function recordTimes(trackId: string, specId: string, lap: number | null, race: number | null, laps: number): { lap: boolean; race: boolean } {
   const all = bestTimes();
@@ -44,15 +46,15 @@ export function recordTimes(trackId: string, specId: string, lap: number | null,
       race: newRace ? race : old?.race ?? null,
       laps: newRace ? laps : old?.laps ?? laps, specId,
     };
-    write('best', all);
+    save('best', all);
   }
   return { lap: newLap, race: newRace };
 }
-export const loadGhost = (trackId: string): GhostLap | null => read<GhostLap | null>(`ghost.${trackId}`, null);
-export const saveGhost = (trackId: string, g: GhostLap): boolean => write(`ghost.${trackId}`, g);
+export const loadGhost = (trackId: string): GhostLap | null => load<GhostLap | null>(`ghost.${trackId}`, null);
+export const saveGhost = (trackId: string, g: GhostLap): boolean => save(`ghost.${trackId}`, g);
 
-export const cupTrophies = (): Record<string, number> => read('trophies', {});
+export const cupTrophies = (): Record<string, number> => load('trophies', {});
 export function recordTrophy(cupId: string, place: number): void {
   const all = cupTrophies();
-  if (all[cupId] == null || place < all[cupId]!) { all[cupId] = place; write('trophies', all); }
+  if (all[cupId] == null || place < all[cupId]!) { all[cupId] = place; save('trophies', all); }
 }

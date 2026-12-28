@@ -6,8 +6,10 @@ import type { App } from './app';
 import { audio } from './audio';
 import { hasWakeLock, keepAwake, share } from './device';
 import { OnlineRace } from './game';
+import { earn, loadoutOf, rewardFor } from './garage';
+import { garageScreen, rewardLine } from './garageScreen';
 import { roomLink } from './logic';
-import { NetClient, NetError, NetRace, type NetErrorKind } from './net/client';
+import { NetClient, NetError, NetRace, type NetErrorKind, type Profile } from './net/client';
 import { chosenCar, COLORS, frame, resultTable, trackScreen, type Screen } from './screens';
 import { saveSettings, settings } from './store';
 import { button, h, hex, stepper } from './ui/dom';
@@ -15,7 +17,8 @@ import { Minimap } from './ui/minimap';
 import { qrSvg } from './ui/qr';
 
 /** Retrying cannot help with these. */
-const FINAL: readonly NetErrorKind[] = ['full', 'racing', 'version'];
+const FINAL: readonly NetErrorKind[] = ['full', 'racing', 'version', 'host-gone'];
+const HOST_GONE = 'Der Gastgeber ist nicht mehr da.';
 const RETRIES = 6;
 const LAST_ROOM = 'teerduell.raum';
 const remember = (code: string | null) => { try { if (code) sessionStorage.setItem(LAST_ROOM, code); else sessionStorage.removeItem(LAST_ROOM); } catch { /* private mode */ } };
@@ -36,7 +39,7 @@ export class OnlineFlow {
   get isHost(): boolean { return this.client?.isHost ?? false; }
   debug(): object | null { const c = this.client; return c && { code: c.code, id: c.id, host: c.isHost, room: c.room, rtt: c.rtt, paused: c.paused }; }
 
-  private profile(): { name: string; specId: string; color: number } { return { name: cleanName(settings.name), ...chosenCar() }; }
+  private profile(): Profile { const car = chosenCar(); return { name: cleanName(settings.name), ...car, loadout: loadoutOf(car.specId) }; }
 
   /** Entry screen; a code from the link is filled in. */
   open(code = '', problem = ''): void {
@@ -124,7 +127,8 @@ export class OnlineFlow {
     const again = button('Wieder verbinden', () => this.reconnect(code, why), { class: 'go', first: true });
     const quit = () => { this.attempt++; remember(null); this.app.title(); };
     again.hidden = true;
-    this.app.go(frame('reconnect', 'Unterbrochen', quit, [h('div', { class: 'panel' }, h('p', {}, why), h('p', { class: 'hint' }, 'Dein Auto fährt solange von selbst weiter.'), status)], [again, button('Aufgeben', quit)], 'dialog'));
+    const head = h('div', {}, h('p', {}, why), h('p', { class: 'hint' }, 'Dein Auto fährt solange von selbst weiter.')), quitButton = button('Aufgeben', quit);
+    this.app.go(frame('reconnect', 'Unterbrochen', quit, [h('div', { class: 'panel' }, head, status)], [again, quitButton], 'dialog'));
     const attempt = async (n: number): Promise<void> => {
       if (mine !== this.attempt) return;
       status.className = 'status'; status.textContent = `Neuer Versuch ${n} von ${RETRIES} …`;
@@ -136,6 +140,7 @@ export class OnlineFlow {
         setTimeout(() => { if (this.client === client && !this.inRace) this.lobby(); }, 300);
       } catch (e) {
         if (mine !== this.attempt) return;
+        if (e instanceof NetError && e.kind === 'host-gone') { remember(null); status.className = 'status error'; status.textContent = HOST_GONE; head.hidden = true; quitButton.textContent = 'Hauptmenü'; quitButton.classList.add('go'); quitButton.focus(); return; }
         if (n >= RETRIES || (e instanceof NetError && FINAL.includes(e.kind))) { status.className = 'status error'; status.textContent = explain(e); again.hidden = false; again.focus(); return; }
         setTimeout(() => void attempt(n + 1), 1200 + n * 800);
       }
@@ -146,15 +151,22 @@ export class OnlineFlow {
   private race(setup: RaceSetup): void {
     const client = this.client!;
     this.refresh = null; this.inRace = true;
-    this.app.run(setup.trackId, new OnlineRace(new NetRace(client, setup), client.id), { net: client, onEnd: (s) => this.results(s) });
+    // Everybody shows exactly the table the host sent, not the own picture of the race.
+    let table: RaceState | null = null; const off = client.on('raceEnd', (m) => { table = m.state; off(); });
+    this.app.run(setup.trackId, new OnlineRace(new NetRace(client, setup), client.id), { net: client, onEnd: (s) => this.results(table ?? s) });
     if (client.paused) this.app.current?.hud.notice('Pause: Das Gerät des Gastgebers ist gerade nicht aktiv.');
   }
   private results(s: RaceState): void {
     this.inRace = false;
-    const id = this.client?.id ?? -1, me = s.cars.find((c) => c.id === id);
+    const id = this.client?.id ?? -1, me = s.cars.find((c) => c.id === id), paid = me ? rewardFor(s, id, getTrack(s.trackId).difficulty) : 0;
+    if (paid) earn(paid);
     const back = () => { this.app.endRace(); if (this.client) this.lobby(); };
-    this.app.go(frame('results', me?.finishTime != null ? `Platz ${me.place}` : 'Rennen beendet', undefined, [h('div', { class: 'panel' }, resultTable(s, id))], [button('Zurück zur Lobby', back, { class: 'go', first: true })], 'dialog wide'));
+    this.app.go(frame('results', me?.finishTime != null ? `Platz ${me.place}` : 'Rennen beendet', undefined, [h('div', { class: 'panel' }, resultTable(s, id)), h('div', { class: 'after' }, paid ? rewardLine(paid) : null)], [button('Zurück zur Lobby', back, { class: 'go', first: true }), button('Garage', () => { this.app.endRace(); if (this.client) this.garage(); else this.app.title(); })], 'dialog wide'));
   }
+
+  /** Tells the room what the car looks like now. */
+  private sendCar(): void { const { specId, color } = chosenCar(); this.client?.send({ t: 'profile', specId, color, loadout: loadoutOf(specId) }); }
+  private garage(): void { this.refresh = null; this.app.go(garageScreen(this.app, () => { this.sendCar(); this.lobby(); })); }
 
   lobby(): void {
     const client = this.client; if (!client) { this.open(); return; }
@@ -163,11 +175,12 @@ export class OnlineFlow {
     const players = h('ul', { class: 'players' }), log = h('div', { class: 'chat-log', role: 'log' }), track = h('div', { class: 'lobby-track' });
     const shared = h('span', { class: 'shared', role: 'status' });
     const qr = qrSvg(link);
-    const set = (m: { laps?: number; bots?: number; trackId?: string }) => client.send({ t: 'settings', ...m });
+    const set = (m: { laps?: number; bots?: number; trackId?: string; items?: boolean; tuning?: boolean }) => client.send({ t: 'settings', ...m });
     const limit = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
     // Shown at once; the host's answer follows and corrects it if necessary.
-    let laps = room().laps, bots = room().bots;
-    const steps = [stepper('Runden', () => String(laps), (d) => { laps = limit(laps + d, 1, LAPS_MAX); set({ laps }); }), stepper('Computergegner', () => String(bots), (d) => { bots = limit(bots + d, 0, BOTS_MAX); set({ bots }); })];
+    let { laps, bots, items, tuning } = room();
+    const steps = [stepper('Runden', () => String(laps), (d) => { laps = limit(laps + d, 1, LAPS_MAX); set({ laps }); }), stepper('Computergegner', () => String(bots), (d) => { bots = limit(bots + d, 0, BOTS_MAX); set({ bots }); }),
+      stepper('Items und Ausrüstung', () => (items ? 'An' : 'Aus'), () => { items = !items; set({ items }); }), stepper('Tuning', () => (tuning ? 'An' : 'Aus'), () => { tuning = !tuning; set({ tuning }); })];
     const choose = button('Strecke wählen', () => { this.refresh = null; this.app.go(trackScreen(this.app, 'lobby', (trackId) => { set({ trackId, laps: getTrack(trackId).laps }); this.lobby(); }, () => this.lobby(), room().trackId)); });
     const start = button('Rennen starten', () => client.send({ t: 'start' }), { class: 'go', first: true });
     const ready = button('Bereit', () => { const me = room().players.find((p) => p.id === client.id); client.send({ t: 'ready', ready: !me?.ready }); }, { class: 'go', first: true });
@@ -177,7 +190,7 @@ export class OnlineFlow {
       h('div', { class: 'panel code-panel' }, h('div', { class: 'code-row' }, h('div', {}, h('span', { class: 'label' }, 'Raumcode'), h('output', { class: 'code' }, client.code)), qr),
         button('Link teilen', () => void share(`Fahr mit! Raumcode ${client.code}`, link).then((r) => { shared.textContent = r === 'copied' ? 'Link kopiert' : r === 'failed' ? link : ''; }), { class: 'share' }), shared,
         h('p', { class: 'hint' }, host ? `Das Rennen läuft auf deinem Gerät. Lass diese Seite offen${hasWakeLock() ? '' : ' und den Bildschirm an'}, sonst pausiert es für alle.` : 'QR-Code scannen oder Code eintippen, um dazuzukommen.')),
-      h('div', { class: 'panel players-panel' }, h('h2', {}, 'Fahrerfeld'), players, button('Mein Auto ändern', () => { this.refresh = null; this.app.chooseCar(() => { const { specId, color } = chosenCar(); client.send({ t: 'profile', specId, color }); this.lobby(); }, 'Fertig'); })),
+      h('div', { class: 'panel players-panel' }, h('h2', {}, 'Fahrerfeld'), players, button('Mein Auto ändern', () => { this.refresh = null; this.app.chooseCar(() => { this.sendCar(); this.lobby(); }, 'Fertig'); }), button('Garage', () => this.garage())),
       h('div', { class: 'panel' }, track, host ? choose : null, ...(host ? steps.map((s) => s.el) : [])),
       h('div', { class: 'panel chat' }, h('h2', {}, 'Chat'), log, h('form', { onsubmit: say }, text, h('button', { type: 'submit', class: 'btn', 'data-f': 'x' }, 'Senden'))),
     ], [host ? start : ready], 'lobby');
@@ -185,11 +198,11 @@ export class OnlineFlow {
     this.refresh = () => {
       const r = room(), others = r.players.filter((p) => !p.host), waiting = others.filter((p) => !p.ready).length;
       players.replaceChildren(...r.players.map((p) => h('li', { class: p.id === client.id ? 'me' : '' }, h('em', { style: `background:${hex(p.color)}` }), h('span', { class: 'who' }, p.name), h('small', {}, getCar(p.specId).name), h('b', { class: p.host || p.ready ? 'ok' : '' }, p.host ? 'Gastgeber' : p.ready ? 'Bereit' : 'Wartet'))));
-      if (host) { laps = r.laps; bots = r.bots; steps.forEach((s) => s.refresh()); }
-      const key = `${r.trackId}/${r.laps}/${r.bots}`;
+      if (host) { ({ laps, bots, items, tuning } = r); steps.forEach((s) => s.refresh()); }
+      const key = `${r.trackId}/${r.laps}/${r.bots}/${r.items}/${r.tuning}`;
       if (key !== shownTrack) {
         shownTrack = key; const t = getTrack(r.trackId);
-        track.replaceChildren(new Minimap(r.trackId, 150, 100, { edge: 'rgba(0,0,0,.35)' }).canvas, h('div', {}, h('h2', {}, t.name), host ? null : h('p', {}, `${r.laps} ${r.laps === 1 ? 'Runde' : 'Runden'}`), host ? null : h('p', {}, `${r.bots} Computergegner`)));
+        track.replaceChildren(new Minimap(r.trackId, 150, 100, { edge: 'rgba(0,0,0,.35)' }).canvas, h('div', {}, h('h2', {}, t.name), host ? null : h('p', {}, `${r.laps} ${r.laps === 1 ? 'Runde' : 'Runden'}`), host ? null : h('p', {}, `${r.bots} Computergegner`), host ? null : h('p', {}, `Items und Ausrüstung: ${r.items ? 'an' : 'aus'}`), host ? null : h('p', {}, `Tuning: ${r.tuning ? 'an' : 'aus'}`)));
       }
       if (this.chat.length !== shownChat) { shownChat = this.chat.length; log.replaceChildren(...this.chat.map((m) => h('p', {}, h('b', {}, m.from), ` ${m.text}`))); log.scrollTop = log.scrollHeight; }
       const me = r.players.find((p) => p.id === client.id);

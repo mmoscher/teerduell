@@ -81,7 +81,7 @@ export const tap = async (p, text, exact = false) => {
   const l = p.locator('button:visible', { hasText: exact ? new RegExp(`^\\s*${text}\\s*$`) : text }).first();
   await l.tap({ timeout: 10_000 });
 };
-export const state = (p) => p.evaluate(() => { const s = window.__teerduell.state(); return s && { time: s.time, phase: s.phase, laps: s.laps, cars: s.cars.map((c) => ({ id: c.id, name: c.name, x: c.x, y: c.y, vx: c.vx, vy: c.vy, heading: c.heading, progress: c.progress, lap: c.lap, place: c.place, finishTime: c.finishTime, isBot: c.isBot, nitro: c.nitro, nitroOn: c.nitroOn })) }; });
+export const state = (p) => p.evaluate(() => { const s = window.__teerduell.state(); return s && { time: s.time, phase: s.phase, laps: s.laps, cars: s.cars.map((c) => ({ id: c.id, name: c.name, x: c.x, y: c.y, vx: c.vx, vy: c.vy, heading: c.heading, progress: c.progress, lap: c.lap, place: c.place, finishTime: c.finishTime, isBot: c.isBot, nitro: c.nitro, nitroOn: c.nitroOn, damage: c.damage, destroyedUntil: c.destroyedUntil, ammo: { ...c.ammo }, item: c.item, hits: c.hits, wrecks: c.wrecks })) }; });
 export const draw = (p, on) => p.evaluate((v) => { window.__nodraw = !v; }, on);
 export const shot = async (p, name) => {
   const was = await p.evaluate(() => { const w = !!window.__nodraw; window.__nodraw = false; return w; });
@@ -90,8 +90,8 @@ export const shot = async (p, name) => {
   await draw(p, !was);
 };
 
-/** Drives the player's car through the on-screen controls. */
-export const autopilot = async (env, p, id) => { await p.evaluate(env.pilot); await p.evaluate((i) => window.__pilot(i), id); };
+/** Drives the player's car through the on-screen controls; armed also uses gear and crate items. */
+export const autopilot = async (env, p, id, armed = false) => { await p.evaluate(env.pilot); await p.evaluate(([i, a]) => window.__pilot(i, a), [id, armed]); };
 export const stopPilot = (p) => p.evaluate(() => window.__pilotStop?.());
 
 const PILOT = `
@@ -106,7 +106,7 @@ const hold = (sel: string, id: number, on: boolean) => {
   fire(on ? 'pointerdown' : 'pointerup', id, r.left + r.width / 2, r.top + r.height / 2);
 };
 (window as any).__pilotStop = () => { clearInterval(timer); for (const [s, i] of [...fingers]) hold(s, i, false); };
-(window as any).__pilot = (id: number) => {
+(window as any).__pilot = (id: number, armed = false) => {
   clearInterval(timer); fingers.clear();
   timer = setInterval(() => {
     const s = (window as any).__teerduell.state(), c = s?.cars.find((k: any) => k.id === id);
@@ -118,6 +118,7 @@ const hold = (sel: string, id: number, on: boolean) => {
     let d = Math.atan2(a.y - c.y, a.x - c.x) - (c.heading + 0); d = Math.atan2(Math.sin(d), Math.cos(d)) - spin * 0.12;
     const far = g.at(t + (v * 1.3) / g.length); let bend = far.heading - g.at(t).heading; bend = Math.abs(Math.atan2(Math.sin(bend), Math.cos(bend)));
     hold('.t-right', 901, d < -0.06); hold('.t-left', 902, d > 0.06);
+    if (armed) { const n = Math.floor(now / 100) % 30; hold('.t-front', 904, n < 6); hold('.t-rear', 905, n === 10); hold('.t-special', 906, n === 16); hold('.t-item', 907, n === 22); }
     hold('.t-brake', 903, (bend > 0.9 && v > 30) || (Math.abs(d) > 0.8 && v > 12));
   }, 16);
 };
