@@ -41,16 +41,10 @@ const tracks = CUPS.map((cup) => `<section class="cup"><h3>${esc(cup.name)}</h3>
 
 const cars = CARS.map((c) => `<tr><th scope="row">${esc(c.name)}</th><td>${esc(c.blurb)}</td><td class="num">${Math.round(c.topSpeed * 3.6)} km/h</td></tr>`).join('');
 
-const url = process.env.DOWNLOAD_URL;
-const downloads = url
-  ? `<p>Fertige Pakete für Windows 11, macOS und Linux.</p><p><a class="button alt" href="${esc(url)}">Zu den Downloads</a></p>
-     <p class="note">Die Pakete sind nicht signiert. Windows und macOS zeigen deshalb beim ersten Start eine Warnung.</p>`
-  : '<p>Desktop-Versionen für Windows 11, macOS und Linux sind in Vorbereitung. Bis dahin läuft das Spiel direkt im Browser.</p>';
-
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 const html = fs.readFileSync('site/index.html', 'utf8')
-  .replace('<!--TRACKS-->', () => tracks).replace('<!--CARS-->', () => cars).replace('<!--DOWNLOADS-->', () => downloads);
+  .replace('<!--TRACKS-->', () => tracks).replace('<!--CARS-->', () => cars);
 fs.writeFileSync(`${OUT}/index.html`, html);
 fs.copyFileSync('site/style.css', `${OUT}/style.css`);
 fs.cpSync('site/img', `${OUT}/img`, { recursive: true });

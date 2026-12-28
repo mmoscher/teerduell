@@ -44,3 +44,4 @@ kbd { font: inherit; font-size: .9em; background: var(--panel); border: 1px soli
 .note, footer { color: var(--dim); font-size: .95rem; }
 footer { width: min(1120px, 100%); margin: 3rem auto 0; padding: 1.5rem 1.25rem 2rem; border-top: 1px solid var(--line); }
 footer a { color: inherit; }
+main li { margin-bottom: .4em; }

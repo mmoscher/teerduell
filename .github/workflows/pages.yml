@@ -1,28 +1,26 @@
-name: Webseite
+name: Test und Webseite
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
-concurrency: { group: pages, cancel-in-progress: true }
+concurrency: { group: "site-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   build:
-    # Set the repository variable PAGES_ENABLED=true once GitHub Pages is switched on.
-    if: vars.PAGES_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
       - run: npm run build:site
-        env:
-          VITE_SERVER_URL: ${{ vars.SERVER_URL }}
-          DOWNLOAD_URL: ${{ vars.DOWNLOAD_URL }}
-      - uses: actions/upload-pages-artifact@v3
-        with: { path: dist-site, include-hidden-files: true }
+      - if: github.ref == 'refs/heads/main'
+        uses: actions/upload-pages-artifact@v3
+        with: { path: dist-site }
   deploy:
+    if: github.ref == 'refs/heads/main'
     needs: build
     runs-on: ubuntu-latest
     permissions: { pages: write, id-token: write }
