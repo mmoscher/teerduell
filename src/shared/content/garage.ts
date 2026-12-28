@@ -1,5 +1,5 @@
 /** Parts, gear, prices and rewards. Money is called "Kronkorken". */
-import type { GearSlot, ItemKind, Loadout, PartId } from '../types';
+import { GEAR_SLOTS, MAX_GEAR_LEVEL, MAX_PART_LEVEL, PART_IDS, type CarSpec, type GearSlot, type ItemKind, type Loadout, type MountedGear, type PartId } from '../types';
 
 export interface PartInfo { name: string; blurb: string; prices: readonly [number, number, number, number] }
 export const PARTS: Record<PartId, PartInfo> = {
@@ -18,11 +18,11 @@ export interface GearInfo {
   ammo: readonly [number, number, number];     // per race and level
 }
 export const GEAR: Record<ItemKind, GearInfo> = {
-  bolts: { name: 'Schraubenschleuder', blurb: 'Dauerfeuer nach vorn. Viele kleine Treffer.', slot: 'front', price: 0, upgrades: [500, 1100], ammo: [40, 60, 90] },
-  cone: { name: 'Leitkegel', blurb: 'Fliegt geradeaus und bringt den Getroffenen ins Schleudern.', slot: 'front', price: 600, upgrades: [600, 1200], ammo: [3, 4, 6] },
+  bolts: { name: 'Schraubenschleuder', blurb: 'Dauerfeuer nach vorn. Viele kleine Treffer.', slot: 'front', price: 0, upgrades: [500, 1100], ammo: [60, 80, 110] },
+  cone: { name: 'Leitkegel', blurb: 'Fliegt geradeaus und bringt den Getroffenen ins Schleudern.', slot: 'front', price: 600, upgrades: [600, 1200], ammo: [4, 5, 7] },
   tyre: { name: 'Reserverad', blurb: 'Rollt die Strecke entlang zum nächsten Auto vor dir.', slot: 'front', price: 1200, upgrades: [900, 1700], ammo: [2, 3, 4] },
   tar: { name: 'Teerklecks', blurb: 'Klebrige Pfütze hinter dir.', slot: 'rear', price: 0, upgrades: [450, 950], ammo: [3, 4, 6] },
-  plate: { name: 'Rüttelplatte', blurb: 'Bleibt liegen und wirft das nächste Auto in die Luft.', slot: 'rear', price: 900, upgrades: [750, 1400], ammo: [2, 3, 4] },
+  plate: { name: 'Rüttelplatte', blurb: 'Bleibt liegen und wirft das nächste Auto in die Luft.', slot: 'rear', price: 900, upgrades: [750, 1400], ammo: [3, 4, 5] },
   horn: { name: 'Presslufthupe', blurb: 'Druckwelle, die Autos um dich herum wegschiebt.', slot: 'special', price: 500, upgrades: [500, 1000], ammo: [2, 3, 4] },
   spring: { name: 'Sprungfeder', blurb: 'Satz über Hindernisse und Gegner.', slot: 'special', price: 0, upgrades: [450, 950], ammo: [2, 3, 5] },
   rope: { name: 'Abschleppseil', blurb: 'Zieht dich an das Auto vor dir heran.', slot: 'special', price: 700, upgrades: [650, 1250], ammo: [2, 3, 4] },
@@ -42,4 +42,39 @@ export function raceReward(place: number, cars: number, difficulty: number, laps
   const distance = Math.min(2, laps / 3);
   const win = place === 1 && cars > 1 ? 100 : 0;
   return Math.round((100 + 50 * beaten + win) * (0.8 + 0.2 * difficulty) * distance) + 5 * Math.min(40, hits) + 60 * Math.min(10, wrecks);
+}
+
+/** Seconds between two uses of mounted gear. */
+export const COOLDOWNS: Record<ItemKind, number> = {
+  bolts: 8 / 60, cone: 1, tyre: 3, tar: 1.5, plate: 3, horn: 5, spring: 2.5, rope: 5, radar: 8, service: 8, jammer: 8,
+};
+
+/** Damage taken with a body part of this level, as a factor. */
+export const armour = (level: number): number => 1 - 0.12 * level;
+/** Size of the nitro tank, as a factor. The bar refills equally fast, so a bigger tank also gains more per second. */
+export const nitroTank = (level: number): number => 1 + 0.12 * level;
+
+/** Driving values with parts. `grip` may exceed 1: a level adds 3 % to the cornering force (1 + grip), not to the number. */
+export function tunedSpec(spec: CarSpec, parts: Record<PartId, number>): CarSpec {
+  return {
+    ...spec,
+    topSpeed: spec.topSpeed * (1 + 0.025 * parts.engine), acceleration: spec.acceleration * (1 + 0.04 * parts.engine),
+    grip: (1 + spec.grip) * (1 + 0.03 * parts.tyres) - 1, handling: spec.handling * (1 + 0.04 * parts.chassis),
+  };
+}
+
+/** Any value to a valid loadout: levels clamped, gear only in its own slot. Missing parts are stock, a missing loadout is the default. */
+export function cleanLoadout(raw: unknown): Loadout {
+  const obj = (v: unknown): Record<string, unknown> | null => typeof v === 'object' && v !== null ? v as Record<string, unknown> : null;
+  const level = (v: unknown, lo: number, hi: number): number => typeof v === 'number' && v > lo ? Math.min(hi, Math.floor(v)) : lo;
+  const out = defaultLoadout(), o = obj(raw);
+  if (!o) return out;
+  const parts = obj(o.parts), gear = obj(o.gear);
+  for (const id of PART_IDS) out.parts[id] = level(parts?.[id], 0, MAX_PART_LEVEL);
+  if (gear) for (const slot of GEAR_SLOTS) {
+    const g = obj(gear[slot]), kind = g?.kind;
+    const known = typeof kind === 'string' && Object.hasOwn(GEAR, kind) && GEAR[kind as ItemKind].slot === slot;
+    out.gear[slot] = known ? { kind: kind as ItemKind, level: level(g!.level, 1, MAX_GEAR_LEVEL) } satisfies MountedGear : null;
+  }
+  return out;
 }

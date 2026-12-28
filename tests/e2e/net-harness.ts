@@ -1,6 +1,6 @@
 /** Minimal page for tests/e2e/net.mjs: the real network code without the user interface. */
 import { NetClient, NetError, NetRace } from '../../src/client/net/client';
-import { CARS } from '../../src/shared/content';
+import { CARS, defaultLoadout } from '../../src/shared/content';
 import { botInput } from '../../src/shared/sim/race';
 import { NO_INPUT } from '../../src/shared/types';
 
@@ -9,7 +9,7 @@ let race: NetRace | null = null;
 const log: string[] = [];
 
 async function enter(code: string | null, name: string): Promise<string> {
-  const profile = { name, specId: CARS[1]!.id, color: 0xff8800 };
+  const profile = { name, specId: CARS[1]!.id, color: 0xff8800, loadout: { ...defaultLoadout(), parts: { engine: 4, tyres: 3, chassis: 2, body: 1, nitro: 0 } } };
   try { client = code ? await NetClient.join(code, profile) : await NetClient.host(profile); } catch (e) {
     return `error:${e instanceof NetError ? e.kind : String(e)}`;
   }

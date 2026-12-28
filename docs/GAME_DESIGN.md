@@ -55,8 +55,26 @@ Online hält die Pause das Rennen nicht an, sie öffnet nur das Menü.
 - Start mit halbem Tank. Driften über 8 m/s füllt ihn in etwa 5 s Driftzeit, Zeitablauf nur sehr langsam.
 - Ein voller Tank reicht etwa 3 s: deutlich mehr Schub, Höchsttempo etwa +20 %.
 - Schaden entsteht nur bei harten Treffern (ab etwa 8 m/s Aufprall), leichte Berührungen sind frei.
-- Voller Schaden senkt das Höchsttempo um etwa 20 %. Niemand scheidet aus.
+- Voller Schaden senkt das Höchsttempo um etwa 20 %. Rempler allein richten höchstens 90 % an. Niemand scheidet aus.
 - Nach jedem Rennen ist das Fahrzeug repariert, auch im Cup.
+
+## Items, Ausrüstung und Wracks
+Alles im Baustellen-Thema und eine Eigenentwicklung. Werte: `src/shared/content/garage.ts` (Preise, Munition, Abklingzeit) und
+`TUNING` in `src/shared/sim/items.ts` (Schaden, Reichweiten).
+
+- **Kisten:** 3 bis 5 Reihen je Runde. Sie geben ein Einmal-Item und etwas Munition für den leersten Platz und sind nach 5 s zurück.
+  Hinten kommen eher Reserverad, Abschleppseil und Blitzer, vorn eher Teer, Hupe und Pannendienst.
+- **Ausrüstung:** drei Plätze (Front, Heck, Spezial) mit Munition je Rennen und Abklingzeit. In den ersten 3 s schießt niemand.
+- **Schaden eines Treffers** = Grundwert × Stufe × Trefferqualität × Panzerung × Masse.
+  Grundwerte: Schraube 1,5 %, Leitkegel 18 %, Rüttelplatte 22 %, Reserverad 35 %. Stufe 1 / 2 / 3: × 1 / 1,2 / 1,4.
+  Volltreffer × 1, Streifschuss × 0,4. Karosserie: -12 % je Stufe. Schwere Autos stecken mehr weg.
+- **Wrack:** Bei 100 % ist das Auto für 2 s zerstört. Es kommt genau an der Abschussstelle zurück (sonst am nächsten Punkt der Fahrbahn),
+  repariert und 2,5 s geschützt, solange es selbst nichts einsetzt. Runde, Fortschritt, Munition und Item bleiben.
+- **Fahrgefühl zuerst:** Bremsen, Schleudern und Stören addieren sich nie; nach einem Dreher sind 2 s Ruhe. Beim Dreher nimmt die
+  Straße das Auto mit, damit niemand hilflos in der Wand landet.
+- **Tuning:** ein voll ausgebautes Auto ist etwa 6 % je Runde schneller (rund 2,5 s). Bots passen sich dem Schnitt der Menschen und der
+  Strecke an.
+- Gemessen mit 8 Bots über alle Strecken: etwa 3 Wracks je Rennen ohne Ausbau, etwa 5 bis 6 mit voller Ausrüstung.
 
 ## Cup-Wertung
 | Platz | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |

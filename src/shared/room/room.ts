@@ -2,12 +2,12 @@
  * Authoritative room. Runs in the host's browser and knows nothing about the transport:
  * members are connections, time is whatever `now` says, and somebody calls update() often.
  */
-import { CARS, TRACKS } from '../content';
-import { hash01 } from '../sim/ai';
+import { CARS, defaultLoadout, TRACKS } from '../content';
+import { hash01 } from '../sim/hash';
 import { createRace, stepRace, type SimCar, type SimState } from '../sim/race';
 import {
   MAX_CARS, NO_INPUT, PROTOCOL_VERSION, TICK_RATE,
-  type ByeReason, type CarInput, type ClientMsg, type LobbyPlayer, type RaceSetup, type RoomInfo, type ServerMsg,
+  type ByeReason, type CarInput, type ClientMsg, type LobbyPlayer, type Loadout, type RaceSetup, type RoomInfo, type ServerMsg,
 } from '../types';
 import { packState, unpackInputs, type Bytes } from './codec';
 import { parseClientMsg } from './protocol';
@@ -23,7 +23,7 @@ export interface RoomOptions {
   now: () => number;
   /** 0..1, for race seeds */
   random: () => number;
-  trackId?: string; laps?: number; bots?: number;
+  trackId?: string; laps?: number; bots?: number; items?: boolean; tuning?: boolean;
   log?: (line: string) => void;
 }
 
@@ -44,9 +44,18 @@ const BOT_NAMES = ['Kurbel-Kalle', 'Rita Reifen', 'Benzin-Bodo', 'Schotter-Silke
 
 interface Driver { queue: { seq: number; input: CarInput }[]; last: CarInput; seq: number; lean: number; idle: number; token: string | undefined }
 
+/** Skip one input, but never a button press. */
+function dropOldest(queue: Driver['queue']): void {
+  const old = queue.shift()?.input, next = queue[0];
+  if (!old || !next) return;
+  const i = next.input;
+  next.input = { ...i, item: i.item || old.item, front: i.front || old.front, rear: i.rear || old.rear, special: i.special || old.special };
+}
+
 /** One connection. Hand its data to Room.receive and its end to Room.drop. */
 export class Member {
   id = 0; name = ''; specId = ''; color = 0; ready = false;
+  loadout: Loadout = defaultLoadout();
   token: string | undefined;
   open = true;
   bad = 0; flooded = 0;
@@ -60,6 +69,7 @@ export class Member {
 export class Room {
   readonly code: string;
   private trackId: string; private laps: number; private bots: number;
+  private items: boolean; private tuning: boolean;
   private readonly members: Member[] = [];
   private readonly waiting = new Set<Member>(); // connected, but no valid hello yet
   private readonly drivers = new Map<number, Driver>();
@@ -78,6 +88,8 @@ export class Room {
     this.trackId = o.trackId ?? TRACKS[0]!.id;
     this.laps = o.laps ?? 3;
     this.bots = o.bots ?? 3;
+    this.items = o.items ?? true;
+    this.tuning = o.tuning ?? true;
     this.last = o.now();
   }
 
@@ -148,7 +160,7 @@ export class Room {
   private broadcast(msg: ServerMsg): void { for (const m of this.members) this.send(m, msg); }
   private info(): RoomInfo {
     return {
-      code: this.code, trackId: this.trackId, laps: this.laps, bots: this.bots, racing: this.racing,
+      code: this.code, trackId: this.trackId, laps: this.laps, bots: this.bots, items: this.items, tuning: this.tuning, racing: this.racing,
       players: this.members.map(({ id, name, specId, color, ready, host }): LobbyPlayer => ({ id, name, specId, color, ready, host })),
     };
   }
@@ -207,6 +219,7 @@ export class Room {
         return;
       case 'profile':
         m.name = msg.name ?? m.name; m.specId = msg.specId ?? m.specId; m.color = msg.color ?? m.color;
+        m.loadout = msg.loadout ?? m.loadout;
         this.sendInfo();
         return;
       case 'ready': if (!this.racing) { m.ready = msg.ready; this.sendInfo(); } return;
@@ -219,6 +232,8 @@ export class Room {
         this.trackId = msg.trackId ?? this.trackId;
         this.laps = msg.laps ?? this.laps;
         this.bots = msg.bots ?? this.bots;
+        this.items = msg.items ?? this.items;
+        this.tuning = msg.tuning ?? this.tuning;
         this.sendInfo();
         return;
     }
@@ -284,8 +299,10 @@ export class Room {
       const spec = CARS[(shift + i) % CARS.length]!;
       drivers.push({ id: BOT_ID_BASE + i, name: BOT_NAMES[(shift + i) % BOT_NAMES.length]!, specId: spec.id, color: spec.color, isBot: true });
     }
-    for (const { id, name, specId, color } of this.members) drivers.push({ id, name, specId, color, isBot: false });
-    this.setup = { trackId: this.trackId, laps: this.laps, seed, drivers };
+    for (const { id, name, specId, color, loadout } of this.members) {
+      drivers.push({ id, name, specId, color, isBot: false, ...(this.tuning ? { loadout } : {}) });
+    }
+    this.setup = { trackId: this.trackId, laps: this.laps, seed, items: this.items, tuning: this.tuning, drivers };
     this.state = createRace(this.setup);
     this.race = (this.race + 1) & 255;
     this.due = 0;
@@ -302,7 +319,7 @@ export class Room {
     const newest = d.queue.at(-1)?.seq ?? d.seq;
     if (seq <= newest || seq > newest + 100_000) return; // already known, or nonsense
     d.queue.push({ seq, input });
-    if (d.queue.length > MAX_QUEUE) d.queue.shift();
+    if (d.queue.length > MAX_QUEUE) dropOldest(d.queue);
   }
 
   /** Call about every frame. Advances the race by the time that has passed. */
@@ -331,7 +348,7 @@ export class Room {
       if (!car) continue;
       // One input per tick. A queue that never runs empty only adds delay, so shorten it slowly.
       d.lean = d.queue.length > 4 ? d.lean + 1 : 0;
-      if (d.lean > 30) { d.queue.shift(); d.lean = 0; }
+      if (d.lean > 30) { dropOldest(d.queue); d.lean = 0; }
       const next = d.queue.shift();
       if (next) { d.last = next.input; d.seq = next.seq; d.idle = 0; } else d.idle++;
       if (d.idle > COAST_AFTER) d.last = NO_INPUT;

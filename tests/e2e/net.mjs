@@ -78,8 +78,9 @@ try {
   step('Wiedereinstieg nach dem Neuladen');
 
   for (const p of [host, ada, bob]) await until(p, () => window.net.log.includes('raceEnd'), null, 90_000);
-  const places = await Promise.all([host, ada, bob].map(async (p) => (await status(p)).view.cars.map((c) => `${c.id}:${c.place}`).join()));
+  const places = await Promise.all([host, ada, bob].map(async (p) => JSON.stringify((await status(p)).view.cars.map((c) => [c.id, c.place, c.finishTime, c.lapTimes, c.hits, c.wrecks, c.loadout]))));
   assert.equal(new Set(places).size, 1);
+  assert.ok(places[0].includes('"engine":4'), 'Ausrüstung ist angekommen');
   step('Rennen beendet, gleiche Platzierung überall');
 
   await bob.evaluate(() => window.net.leave());
@@ -87,6 +88,9 @@ try {
   await host.close({ runBeforeUnload: false });
   await until(ada, () => window.net.log.some((l) => l.startsWith('close:')), null, 40_000);
   step(`Gastgeber weg: ${(await logs(ada)).at(-1)}`);
+  await until(ada, () => new Promise((r) => { setTimeout(() => r(true), 1000); }));
+  assert.equal(await enter(ada, code, 'Ada'), 'error:host-gone');
+  step('Wiedereinstieg ohne Gastgeber wird als solcher gemeldet');
 } catch (e) {
   failed = true;
   console.error(e);

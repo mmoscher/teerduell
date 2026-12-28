@@ -1,6 +1,6 @@
 import { INPUT_REPEAT, packInputs, unpackState } from '../../shared/room/codec';
 import { cleanCode, parseServerMsg } from '../../shared/room/protocol';
-import { PROTOCOL_VERSION, type ByeReason, type CarInput, type ClientMsg, type RaceSetup, type RoomInfo, type ServerMsg } from '../../shared/types';
+import { PROTOCOL_VERSION, type ByeReason, type CarInput, type ClientMsg, type Loadout, type RaceSetup, type RoomInfo, type ServerMsg } from '../../shared/types';
 import { netConfigFromUrl, type NetConfig } from './config';
 import { NetError, type Link } from './link';
 
@@ -8,7 +8,7 @@ export { NetRace } from './race';
 export { NetError, type NetErrorKind } from './link';
 export { netConfigFromUrl, type NetConfig } from './config';
 
-export interface Profile { name: string; specId: string; color: number }
+export interface Profile { name: string; specId: string; color: number; loadout?: Loadout }
 export interface CloseEvent { reason: ByeReason; message: string }
 type EventMap = { [K in ServerMsg['t']]: Extract<ServerMsg, { t: K }> } & { close: CloseEvent };
 type Handler = (msg: never) => void;
@@ -64,8 +64,17 @@ export class NetClient {
     const clean = cleanCode(code);
     if (!clean) throw new NetError('no-room');
     const { openGuest } = await import('./peer');
-    const link = await openGuest(clean, cfg);
-    return NetClient.attach(link, profile, { code: clean, isHost: false, token: sessionToken() });
+    try {
+      const link = await openGuest(clean, cfg);
+      const client = await NetClient.attach(link, profile, { code: clean, isHost: false, token: sessionToken() });
+      rememberRoom(clean);
+      return client;
+    } catch (e) {
+      // We were in this room, so the code is right: the host has disappeared.
+      if (!(e instanceof NetError) || e.kind !== 'no-room' || lastRoom() !== clean) throw e;
+      rememberRoom(null);
+      throw new NetError('host-gone');
+    }
   }
 
   /** Introduce ourselves over an open link. Used by host() and join(), and directly by tests. */
@@ -96,8 +105,9 @@ export class NetClient {
           resolve(client);
         }
       };
-      const { name, specId, color } = profile;
+      const { name, specId, color, loadout } = profile;
       link.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, name, specId, color, ...(o.token ? { token: o.token } : {}) } satisfies ClientMsg), false);
+      if (loadout) link.send(JSON.stringify({ t: 'profile', loadout } satisfies ClientMsg), false);
     });
   }
 
@@ -129,7 +139,7 @@ export class NetClient {
 
   /** Leave on purpose; does not raise 'close'. The host ends the room for everybody. */
   disconnect(): void {
-    if (this.link && !this.isHost) this.send({ t: 'leave' });
+    if (this.link && !this.isHost) { this.send({ t: 'leave' }); rememberRoom(null); }
     this.shut();
   }
 
@@ -208,6 +218,17 @@ export class NetClient {
       else if (silent > STALL_MS) this.setPause(this.hostPaused, true);
     }, WATCH_MS);
   }
+}
+
+/** The room this tab is in or was thrown out of; survives reloading. */
+const ROOM_KEY = 'teerduell-room';
+let room: string | null = null; // for blocked storage
+function rememberRoom(code: string | null): void {
+  room = code;
+  try { if (code) sessionStorage.setItem(ROOM_KEY, code); else sessionStorage.removeItem(ROOM_KEY); } catch { /* storage blocked */ }
+}
+function lastRoom(): string | null {
+  try { return sessionStorage.getItem(ROOM_KEY) ?? room; } catch { return room; }
 }
 
 /** Identifies this tab, so that it gets its car back after a dropped connection. */

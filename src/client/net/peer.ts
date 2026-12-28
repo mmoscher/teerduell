@@ -7,7 +7,7 @@ import type { ByeReason } from '../../shared/types';
 import type { NetConfig } from './config';
 import { localLink, NetError, type Link } from './link';
 
-const PREFIX = 'teerduell-v1-';
+const PREFIX = 'teerduell-v2-';
 const BROKER_TIMEOUT = 12_000;
 const CONNECT_TIMEOUT = 20_000;
 const FAST_CHANNEL = 101; // fixed stream id, so both sides can open it without another round trip

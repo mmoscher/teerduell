@@ -2,7 +2,7 @@ import type { Bytes } from '../../shared/room/codec';
 import type { Room } from '../../shared/room/room';
 import type { ByeReason } from '../../shared/types';
 
-export type NetErrorKind = 'no-room' | 'full' | 'racing' | 'version' | 'broker-unreachable' | 'peer-unreachable' | 'timeout';
+export type NetErrorKind = 'no-room' | 'full' | 'racing' | 'version' | 'broker-unreachable' | 'peer-unreachable' | 'timeout' | 'host-gone';
 const TEXT: Record<NetErrorKind, string> = {
   'no-room': 'Diesen Raum gibt es nicht. Stimmt der Code?',
   full: 'Der Raum ist voll.',
@@ -11,6 +11,7 @@ const TEXT: Record<NetErrorKind, string> = {
   'broker-unreachable': 'Der Vermittlungsdienst ist nicht erreichbar. Bist du online?',
   'peer-unreachable': 'Der Gastgeber ist nicht erreichbar. Versucht es im selben WLAN.',
   timeout: 'Der Gastgeber antwortet nicht.',
+  'host-gone': 'Der Gastgeber ist nicht mehr da.',
 };
 export class NetError extends Error {
   constructor(readonly kind: NetErrorKind, message = TEXT[kind]) { super(message); this.name = 'NetError'; }

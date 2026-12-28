@@ -1,4 +1,4 @@
-import { CARS } from '../content';
+import { CARS, cleanLoadout } from '../content';
 import { findTrack } from '../sim/track';
 import { MAX_CARS, type ByeReason, type ClientMsg, type LobbyPlayer, type RaceSetup, type RoomInfo, type ServerMsg } from '../types';
 
@@ -67,6 +67,7 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       if (m.name !== undefined) { if (typeof m.name !== 'string') return null; out.name = cleanName(m.name); }
       if (m.specId !== undefined) { if (!isCar(m.specId)) return null; out.specId = m.specId; }
       if (m.color !== undefined) { if (!isNum(m.color)) return null; out.color = color(m.color); }
+      if (m.loadout !== undefined) { if (!isObj(m.loadout)) return null; out.loadout = cleanLoadout(m.loadout); }
       return out;
     }
     case 'settings': {
@@ -74,6 +75,10 @@ export function parseClientMsg(raw: string): ClientMsg | null {
       if (m.trackId !== undefined) { if (!knowsTrack(m.trackId)) return null; out.trackId = m.trackId; }
       if (m.laps !== undefined) { if (!isNum(m.laps)) return null; out.laps = clamp(Math.floor(m.laps), 1, LAPS_MAX); }
       if (m.bots !== undefined) { if (!isNum(m.bots)) return null; out.bots = clamp(Math.floor(m.bots), 0, BOTS_MAX); }
+      for (const k of ['items', 'tuning'] as const) {
+        const v = m[k];
+        if (v !== undefined) { if (typeof v !== 'boolean') return null; out[k] = v; }
+      }
       return out;
     }
     case 'ready': return typeof m.ready === 'boolean' ? { t: 'ready', ready: m.ready } : null;
@@ -94,9 +99,10 @@ function parseSetup(s: unknown): RaceSetup | null {
   for (const d of s.drivers as unknown[]) {
     if (!isObj(d) || !isId(d.id) || typeof d.name !== 'string' || !isCar(d.specId)) return null;
     if (drivers.some((o) => o.id === d.id)) return null;
-    drivers.push({ id: d.id, name: cleanName(d.name), specId: d.specId, color: color(d.color), isBot: d.isBot === true });
+    drivers.push({ id: d.id, name: cleanName(d.name), specId: d.specId, color: color(d.color), isBot: d.isBot === true,
+      ...(d.loadout === undefined ? {} : { loadout: cleanLoadout(d.loadout) }) });
   }
-  return { trackId: s.trackId, laps: clamp(Math.floor(s.laps), 1, LAPS_MAX), seed: s.seed as number, drivers };
+  return { trackId: s.trackId, laps: clamp(Math.floor(s.laps), 1, LAPS_MAX), seed: s.seed as number, items: s.items !== false, tuning: s.tuning !== false, drivers };
 }
 
 function parseRoom(r: unknown): RoomInfo | null {
@@ -109,7 +115,7 @@ function parseRoom(r: unknown): RoomInfo | null {
   }
   return {
     code: cleanCode(r.code) ?? '', trackId: r.trackId, laps: clamp(Math.floor(r.laps), 1, LAPS_MAX),
-    bots: clamp(Math.floor(r.bots), 0, BOTS_MAX), players, racing: r.racing === true,
+    bots: clamp(Math.floor(r.bots), 0, BOTS_MAX), items: r.items === true, tuning: r.tuning === true, players, racing: r.racing === true,
   };
 }
 

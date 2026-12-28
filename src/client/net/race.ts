@@ -1,7 +1,7 @@
 import { quantiseInput } from '../../shared/room/codec';
-import { controlsFor, createRace, stepCar, stepClock, type SimCar, type SimState } from '../../shared/sim/race';
+import { controlsFor, createRace, stepCar, stepClock, type SimCar, type SimEntity, type SimState } from '../../shared/sim/race';
 import { wrap01, wrapAngle, wrapDelta } from '../../shared/sim/track';
-import { DT, type CarInput, type RaceSetup, type RaceState } from '../../shared/types';
+import { DT, TICK_RATE, type CarInput, type ItemEvent, type RaceSetup, type RaceState } from '../../shared/types';
 import type { NetClient } from './client';
 
 /** Seconds the other cars are shown in the past. */
@@ -9,6 +9,9 @@ export const INTERPOLATION_DELAY = 0.1;
 const MAX_EXTRAPOLATION = 0.1;
 const SNAP_DISTANCE = 8; // metres; larger corrections are not smoothed
 const MAX_PENDING = 180; // 3 s of inputs
+const EVENT_LIFE = TICK_RATE / 2;
+/** Metres around the own car in which things on the road are shown in its own time. */
+const NEAR = 30;
 
 interface Pose { x: number; y: number; h: number; heading: number }
 const poseOf = (c: Pose): Pose => ({ x: c.x, y: c.y, h: c.h, heading: c.heading });
@@ -33,6 +36,9 @@ export class NetRace {
   private now = 0; // local seconds, advanced by update()
   private offset = 0; // race clock of the host minus local clock
   private snaps: SimState[] = [];
+  private table: SimState | null = null; // the finished race
+  private events: { event: ItemEvent; shown: number }[] = []; // local seconds, Infinity = not yet
+  private lastEvent = 0;
   private readonly off: (() => void)[];
 
   constructor(client: NetClient, setup: RaceSetup) {
@@ -44,7 +50,12 @@ export class NetRace {
     if (own) this.prevPose = poseOf(own);
     this.off = [
       client.on('snap', (m) => this.receive(m.state as SimState)),
-      client.on('raceEnd', (m) => { this.ended = true; this.receive(m.state as SimState); }),
+      client.on('raceEnd', (m) => {
+        this.ended = true;
+        this.table = m.state as SimState;
+        this.receive(this.table);
+        this.applyTable();
+      }),
     ];
   }
 
@@ -53,7 +64,21 @@ export class NetRace {
 
   private ownCar(s: SimState): SimCar | undefined { return s.cars.find((c) => c.id === this.ownId); }
 
+  /** Places, times and hits of the finished race; nothing may differ between the devices. */
+  private applyTable(): void {
+    const t = this.table;
+    if (!t) return;
+    this.view.phase = 'finished';
+    for (const c of this.view.cars) {
+      const f = t.cars.find((o) => o.id === c.id);
+      if (f) for (const k of ['place', 'lap', 'finishTime', 'hits', 'wrecks'] as const) (c as Record<typeof k, number | null>)[k] = f[k];
+      if (f) c.lapTimes = f.lapTimes;
+    }
+  }
+
   private receive(state: SimState): void {
+    for (const event of state.events) if (event.id > this.lastEvent) this.events.push({ event, shown: Infinity });
+    this.lastEvent = Math.max(this.lastEvent, ...state.events.map((e) => e.id));
     const last = this.snaps.at(-1);
     if (last && state.tick <= last.tick) return;
     this.snaps.push(state);
@@ -73,7 +98,9 @@ export class NetRace {
     const dx = before.x - own.x, dy = before.y - own.y, dh = before.h - own.h;
     const turn = wrapAngle(before.heading - own.heading), e = this.error;
     this.lastCorrection = Math.hypot(dx, dy);
-    if (Math.hypot(e.x + dx, e.y + dy) > SNAP_DISTANCE) {
+    // Wrecked or back again: be exactly there, without gliding.
+    const wreck = before.destroyedUntil !== own.destroyedUntil && (before.destroyedUntil === 0 || own.destroyedUntil === 0);
+    if (wreck || Math.hypot(e.x + dx, e.y + dy) > SNAP_DISTANCE) {
       this.error = { x: 0, y: 0, h: 0, heading: 0 };
       this.prevPose = poseOf(own);
       return;
@@ -115,12 +142,13 @@ export class NetRace {
   private render(own: SimCar | undefined): void {
     const view = this.view, latest = this.snaps.at(-1);
     if (latest) this.renderOthers(latest, own !== undefined);
+    if (latest) this.renderThings(latest, own);
     view.tick = own ? this.pred.tick : latest?.tick ?? 0;
     view.time = own ? this.pred.time + this.acc : latest?.time ?? view.time;
     view.phase = this.ended || latest?.phase === 'finished' ? 'finished' : view.time > 0 ? 'racing' : 'countdown';
 
     const target = own && view.cars.find((c) => c.id === this.ownId);
-    if (!own || !target) return;
+    if (!own || !target) { this.applyTable(); return; }
     Object.assign(target, own);
     target.place = latest?.cars.find((c) => c.id === this.ownId)?.place ?? own.place;
     const p = this.prevPose, u = this.acc / DT, e = this.error;
@@ -132,6 +160,34 @@ export class NetRace {
     }
     target.x += e.x; target.y += e.y; target.h += e.h;
     target.heading = wrapAngle(target.heading + e.heading);
+    this.applyTable();
+  }
+
+  /** Crates, things on the road and events. */
+  private renderThings(latest: SimState, own: SimCar | undefined): void {
+    const view = this.view, at = (this.offset + this.now - INTERPOLATION_DELAY) / DT;
+    view.boxes = latest.boxes;
+    const a = this.snaps[0]!, b = this.snaps[1] ?? a, u = Math.max(0, Math.min(1.5, (at - a.tick) / Math.max(1, b.tick - a.tick)));
+    // What comes close must fit the predicted car, what is far away the delayed picture of the others.
+    const lead = own ? Math.max(0, Math.min(0.4, (this.pred.tick - latest.tick) * DT)) : 0;
+    const ids = new Set([...b.entities, ...latest.entities].map((e) => e.id));
+    const out: SimEntity[] = [];
+    for (const id of ids) {
+      const same = (e: SimEntity): boolean => e.id === id;
+      const p = a.entities.find(same), q = b.entities.find(same), l = latest.entities.find(same);
+      const now = l && { ...l, x: l.x + l.vx * lead, y: l.y + l.vy * lead };
+      const then = q && { ...q, x: q.x + (p ? (q.x - p.x) * (u - 1) : 0), y: q.y + (p ? (q.y - p.y) * (u - 1) : 0) };
+      const w = own ? Math.max(0, Math.min(1, 2 - Math.hypot((now ?? then)!.x - own.x, (now ?? then)!.y - own.y) / NEAR)) : 0;
+      if (now && then) out.push({ ...now, x: then.x + (now.x - then.x) * w, y: then.y + (now.y - then.y) * w, h: then.h + (now.h - then.h) * w });
+      else if (now ? w > 0.5 || (now.vx === 0 && now.vy === 0) : w < 0.5) out.push((now ?? then)!);
+    }
+    view.entities = out;
+
+    for (const e of this.events) {
+      if (e.shown === Infinity && (e.event.car === this.ownId || e.event.target === this.ownId || e.event.tick <= at)) e.shown = this.now;
+    }
+    this.events = this.events.filter((e) => e.shown === Infinity || this.now - e.shown < EVENT_LIFE * DT);
+    view.events = this.events.filter((e) => e.shown !== Infinity).map((e) => e.event);
   }
 
   private renderOthers(latest: SimState, skipOwn: boolean): void {
@@ -148,7 +204,7 @@ export class NetRace {
       const { place, lap, lapTimes, lapStart, finishTime, isBot } = l;
       Object.assign(target, u < 0.5 ? p : q, { place, lap, lapTimes, lapStart, finishTime, isBot });
       // A reset is a jump, not a trip.
-      const jump = q.ghost > p.ghost && Math.hypot(q.x - p.x, q.y - p.y) > 1;
+      const jump = (q.ghost > p.ghost || (q.destroyedUntil > 0) !== (p.destroyedUntil > 0)) && Math.hypot(q.x - p.x, q.y - p.y) > 1;
       const f = jump ? (u < 1 ? 0 : 1) : u;
       target.x = p.x + (q.x - p.x) * f;
       target.y = p.y + (q.y - p.y) * f;

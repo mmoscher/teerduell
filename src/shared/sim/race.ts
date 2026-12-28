@@ -1,11 +1,15 @@
-import { DT, NO_INPUT, TICK_RATE, type CarInput, type CarState, type RaceSetup, type RaceState } from '../types';
-import { getCar } from '../content';
+import { DT, GEAR_SLOTS, NO_INPUT, TICK_RATE, type CarInput, type CarState, type RaceSetup, type RaceState } from '../types';
+import { cleanLoadout, getCar } from '../content';
 import { botInput } from './ai';
-import { CHECKPOINTS, collideCars, COUNTDOWN, raceDistance, stepCar, type SimCar } from './physics';
+import { botLoadout, humanLevel } from './botItems';
+import { boxPositions, maxAmmo, stepItems, stepWrecks, type SimEntity } from './items';
+import { CHECKPOINTS, collideCars, COUNTDOWN, overlap, raceDistance, stepCar, type SimCar } from './physics';
 import { findTrack, getGeometry } from './track';
 
 export { CHECKPOINTS, COUNTDOWN, raceDistance, stepCar, type SimCar } from './physics';
 export { botInput } from './ai';
+export { botLoadout } from './botItems';
+export { boxPositions, type SimEntity } from './items';
 
 /** Seconds the others get after the first car has finished. */
 export const FINISH_TIMEOUT = 45;
@@ -13,16 +17,26 @@ export const FINISH_TIMEOUT = 45;
 export const MAX_RACE_TIME = 20 * 60;
 
 /** What createRace returns; the extra fields travel with snapshots. */
-export interface SimState extends RaceState { seed: number; cars: SimCar[] }
+export interface SimState extends RaceState { seed: number; nextId: number; cars: SimCar[]; entities: SimEntity[] }
 
 export function createRace(setup: RaceSetup): SimState {
-  const geom = getGeometry(setup.trackId);
+  const geom = getGeometry(setup.trackId), items = setup.items !== false, tuning = setup.tuning !== false;
+  const level = tuning ? humanLevel(setup) : 0;
   const cars = setup.drivers.map((d, slot): SimCar => {
     getCar(d.specId); // throws on unknown cars
     const pose = geom.startPose(slot);
     const loc = geom.locate(pose.x, pose.y, pose.h);
+    // Without tuning everybody gets the same; bots without a loadout get a fitting one.
+    const loadout = !tuning ? cleanLoadout(undefined)
+      : d.isBot && !d.loadout ? botLoadout(setup.seed | 0, d.id, geom.def.difficulty, level) : cleanLoadout(d.loadout);
+    if (!items) loadout.gear = { front: null, rear: null, special: null };
+    const ammo = { front: 0, rear: 0, special: 0 };
+    for (const k of GEAR_SLOTS) { const gear = loadout.gear[k]; if (gear) ammo[k] = maxAmmo(gear.kind, gear.level); }
     return {
-      ...d, ...pose, vx: 0, vy: 0, vh: 0, nitro: 0.5, damage: 0,
+      ...d, ...pose, loadout, ammo, cooldownUntil: { front: 0, rear: 0, special: 0 }, item: null, jammedUntil: 0,
+      destroyedUntil: 0, respawn: null, lastHitBy: null, hits: 0, wrecks: 0, spinUntil: 0, slowUntil: 0, shieldUntil: 0,
+      ropeTarget: null, ropeUntil: 0, slowFactor: 1, hop: false, protectedUntil: 0, spinSafe: 0, lastHitAt: 0, lastHitItem: 'bolts',
+      boltHits: 0, held: 0, vx: 0, vy: 0, vh: 0, nitro: 0.5, damage: 0,
       lap: -1, progress: loc.t, checkpoint: CHECKPOINTS - 1, place: slot + 1,
       lapTimes: [], lapStart: 0, finishTime: null,
       drifting: false, airborne: false, surface: loc.sample.surface, lastInputSeq: 0,
@@ -32,6 +46,7 @@ export function createRace(setup: RaceSetup): SimState {
   return {
     tick: 0, phase: 'countdown', time: -COUNTDOWN, trackId: setup.trackId,
     laps: Math.max(1, Math.floor(setup.laps ?? findTrack(setup.trackId).laps)), seed: setup.seed | 0, cars,
+    items, boxes: items ? boxPositions(geom).map(() => ({ readyAt: 0 })) : [], entities: [], events: [], nextId: 1,
   };
 }
 
@@ -53,12 +68,20 @@ export function stepRace(state: RaceState, inputs: ReadonlyMap<number, CarInput>
   stepClock(state);
   if (state.phase === 'countdown') return;
   const cars = state.cars as SimCar[];
+  if (state.items) stepWrecks(state);
   // Decide first, then move, so that the order of cars does not matter to the bots.
   const controls = cars.map((c) => controlsFor(state, c, inputs.get(c.id)));
-  cars.forEach((c, i) => stepCar(c, controls[i]!, state));
+  cars.forEach((c, i) => {
+    const ghost = c.ghost > 0;
+    stepCar(c, controls[i]!, state);
+    // Become solid again only where nobody else is.
+    if (ghost && c.ghost === 0 && cars.some((o) => o !== c && o.destroyedUntil === 0 && overlap(c, o))) c.ghost = DT;
+  });
   collideCars(cars);
+  if (state.phase === 'finished') return; // roll out; the table no longer changes
+  if (state.items) stepItems(state, controls);
   updatePlaces(cars);
-  if (state.phase === 'racing' && isOver(state)) state.phase = 'finished';
+  if (isOver(state)) state.phase = 'finished';
 }
 
 function updatePlaces(cars: CarState[]): void {

@@ -95,7 +95,7 @@ describe('simulation', () => {
       const s = createRace(setup(id, 4, false, 1, 3)), g = getGeometry(id);
       for (let i = 0; i < 4000; i++) {
         const inputs = new Map(s.cars.map((c) => [c.id, {
-          throttle: 1, brake: 0, steer: Math.sin(i / (40 + 17 * c.id) + c.id), handbrake: i % 300 < 40 * c.id, nitro: true,
+          ...NO_INPUT, throttle: 1, brake: 0, steer: Math.sin(i / (40 + 17 * c.id) + c.id), handbrake: i % 300 < 40 * c.id, nitro: true,
         }]));
         stepRace(s, inputs);
         for (const c of s.cars) {
@@ -180,10 +180,10 @@ describe('bots', () => {
     let resets = 0, longest = 0;
     const from = new Map<number, number>(), g = getGeometry(id);
     while (s.phase !== 'finished' && s.time < 240) {
-      const ghosts = s.cars.map((c) => c.ghost);
+      const ghosts = s.cars.map((c) => c.ghost), wrecks = s.cars.map((c) => c.destroyedUntil);
       run(s, 1);
       s.cars.forEach((c, i) => {
-        if (c.ghost > ghosts[i]!) resets++;
+        if (c.ghost > ghosts[i]! && !wrecks[i] && c.ghost > 1) resets++; // coming back after a wreck is fine
         if (!c.airborne) from.set(c.id, c.progress);
         else longest = Math.max(longest, ((c.progress - (from.get(c.id) ?? c.progress) + 1.5) % 1 - 0.5) * g.length);
       });

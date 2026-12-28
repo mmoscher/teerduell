@@ -7,7 +7,7 @@ import { cleanCode, cleanText, makeCode, parseClientMsg, parseServerMsg } from '
 import { Room } from '../src/shared/room/room';
 import { botInput, createRace, stepRace } from '../src/shared/sim/race';
 import { registerTrack } from '../src/shared/sim/track';
-import { MAX_CARS, NO_INPUT, type CarInput, type RaceSetup, type ServerMsg } from '../src/shared/types';
+import { MAX_CARS, NO_INPUT, type CarInput, type ItemKind, type Loadout, type RaceSetup, type RaceState, type ServerMsg } from '../src/shared/types';
 
 registerTrack({
   id: 'short', name: 'Kurz', theme: 'city', cup: 'test', difficulty: 1, laps: 1, width: 16, hazards: [],
@@ -50,9 +50,13 @@ function wire(room: Room, c: Conditions = GOOD): Link & { cut(): void; bytes: nu
   });
   return link;
 }
-const profile = (name: string) => ({ name, specId: CARS[2]!.id, color: 0x123456 });
-const enter = (link: Link, name: string, token?: string) =>
-  settle(NetClient.attach(link, profile(name), { code: 'ABCDE', isHost: false, ...(token ? { token } : {}) }));
+const kit: Loadout = {
+  parts: { engine: 2, tyres: 1, chassis: 0, body: 3, nitro: 4 },
+  gear: { front: { kind: 'tyre', level: 3 }, rear: { kind: 'plate', level: 2 }, special: { kind: 'rope', level: 1 } },
+};
+const profile = (name: string, loadout?: Loadout) => ({ name, specId: CARS[2]!.id, color: 0x123456, ...(loadout ? { loadout } : {}) });
+const enter = (link: Link, name: string, token?: string, loadout?: Loadout) =>
+  settle(NetClient.attach(link, profile(name, loadout), { code: 'ABCDE', isHost: false, ...(token ? { token } : {}) }));
 const host = (room: Room) => settle(NetClient.attach(localLink(room), profile('Wirt'), { code: 'ABCDE', isHost: true }));
 async function settle<T>(p: Promise<T>): Promise<T> {
   p.catch(() => {});
@@ -102,7 +106,7 @@ describe('protocol', () => {
   });
 
   it('packs inputs and states within the byte budget', () => {
-    const input = quantiseInput({ throttle: 0.7, brake: 0.2, steer: -0.33, handbrake: true, nitro: false });
+    const input = quantiseInput({ throttle: 0.7, brake: 0.2, steer: -0.33, handbrake: true, nitro: false, item: true, front: false, rear: true, special: false });
     expect(quantiseInput(input)).toEqual(input);
     expect(unpackInputs(packInputs(3, 9, [NO_INPUT, input]))).toEqual({ race: 3, inputs: [{ seq: 8, input: NO_INPUT }, { seq: 9, input }] });
 
@@ -110,7 +114,7 @@ describe('protocol', () => {
     const s = createRace(setup);
     for (let i = 0; i < 2500; i++) stepRace(s, new Map());
     const data = packState(200, s);
-    expect(data.length).toBeLessThan(700);
+    expect(data.length).toBeLessThan(1000);
     const back = unpackState(data, 200, setup)!.state;
     expect(back.tick).toBe(s.tick);
     s.cars.forEach((c, i) => {
@@ -126,6 +130,25 @@ describe('protocol', () => {
   it('reads broker settings from the address', () => {
     expect(netConfigFromUrl('?broker=http://127.0.0.1:9000/teer&ice=none')).toEqual({ host: '127.0.0.1', port: 9000, secure: false, path: '/teer', iceServers: [] });
     expect(netConfigFromUrl('?broker=javascript:alert(1)')).toEqual({});
+  });
+});
+
+vi.mock('../src/client/net/peer', () => ({ openGuest: vi.fn() }));
+describe('rejoining', () => {
+  it('reports a vanished host as such, a wrong code as before', async () => {
+    const { openGuest } = await import('../src/client/net/peer');
+    const room = newRoom(), w = wire(room);
+    await host(room);
+    vi.mocked(openGuest).mockResolvedValueOnce(w).mockRejectedValue(new NetError('no-room'));
+    const kind = (code: string) => NetClient.join(code, profile('Ada')).then(() => 'ok', (e: NetError) => e.kind);
+    const joining = NetClient.join('ABCDE', profile('Ada'));
+    await vi.advanceTimersByTimeAsync(400);
+    const client = await joining;
+    w.cut();
+    expect(await kind('FGHJK')).toBe('no-room');
+    expect(await kind('abcde')).toBe('host-gone');
+    expect(client.connected).toBe(false);
+    expect(await kind('ABCDE')).toBe('no-room');
   });
 });
 
@@ -151,7 +174,7 @@ describe('room', () => {
       expect(p.own.finishTime).not.toBeNull();
     }
     expect(pilots[1]!.race!.view.cars.map((c) => [c.id, c.place])).toEqual(pilots[2]!.race!.view.cars.map((c) => [c.id, c.place]));
-    for (const w of wires) expect(w.bytes).toBeLessThan(1500);
+    for (const w of wires) expect(w.bytes).toBeLessThan(1400);
     expect(a.rtt).toBeGreaterThan(100);
     expect(a.room!.racing).toBe(false);
 
@@ -159,6 +182,81 @@ describe('room', () => {
     await frames(pilots, 8);
     expect(pilots[1]!.race!.view.time).toBeGreaterThan(3);
     expect(Math.hypot(pilots[1]!.own.vx, pilots[1]!.own.vy)).toBeGreaterThan(10);
+  });
+
+  it('items: same loadouts, wrecks and final table on three devices', async () => {
+    const room = newRoom({ bots: 3, laps: 2 });
+    const wires = [wire(room, PHONE), wire(room, PHONE)];
+    const h = await host(room), a = await enter(wires[0]!, 'Ada', undefined, kit), b = await enter(wires[1]!, 'Bob');
+    a.send({ t: 'profile', loadout: { ...kit, gear: { ...kit.gear, rear: { kind: 'bolts', level: 77 } } } }); // nonsense
+    b.send({ t: 'profile', loadout: kit });
+    h.send({ t: 'settings', items: true, tuning: true });
+    const pilots = [h, a, b].map((c) => new Pilot(c));
+    await frames(pilots, 1);
+    expect(b.room).toMatchObject({ items: true, tuning: true });
+    h.send({ t: 'start' });
+    await frames(pilots, 7);
+    const cars = (s: RaceState): unknown => s.cars.map((c) => [c.id, c.loadout]);
+    for (const p of pilots) expect(cars(p.race!.view)).toEqual(cars(room.current!));
+    const ada = room.current!.cars.find((c) => c.id === a.id)!;
+    expect(ada.loadout).toEqual({ ...kit, gear: { ...kit.gear, rear: null } });
+
+    // Ada is wrecked: she sees it, stands still, and drives on from there.
+    Object.assign(ada, { damage: 1, lastHitBy: b.id, lastHitAt: room.current!.tick, protectedUntil: 0 });
+    const kinds = pilots.map(() => new Set<string>()), held = pilots[1]!;
+    let still = 0, place: { x: number; y: number } | null = null, jumps = 0, before = { x: held.own.x, y: held.own.y };
+    for (let i = 0; i < 200; i++) {
+      await frames(pilots, 0.02);
+      pilots.forEach((p, k) => p.race!.view.events.forEach((e) => { if ((e.kind === 'destroyed' || e.kind === 'respawn') && e.car === a.id) kinds[k]!.add(`${e.kind}${e.target}`); }));
+      const own = held.own;
+      if (own.destroyedUntil) { place ??= { x: own.x, y: own.y }; still++; expect(Math.hypot(own.x - place.x, own.y - place.y)).toBeLessThan(0.1); }
+      else if (place && still === 0) jumps++;
+      if (own.destroyedUntil && Math.hypot(own.x - before.x, own.y - before.y) > 0.1 && still > 1) jumps++;
+      before = { x: own.x, y: own.y };
+    }
+    for (const k of kinds) expect([...k].sort()).toEqual([`destroyed${b.id}`, 'respawnnull']);
+    expect(still).toBeGreaterThan(80);
+    expect(still).toBeLessThan(120);
+    expect(jumps).toBe(0);
+    expect(held.own.destroyedUntil).toBe(0);
+    expect(Math.hypot(held.own.vx, held.own.vy)).toBeGreaterThan(5);
+
+    let entities = 0;
+    await frames(pilots, 150, () => { entities = Math.max(entities, held.race!.view.entities.length); return pilots.every((p) => p.ends === 1); });
+    expect(entities).toBeGreaterThan(0);
+    const table = (p: Pilot): unknown => p.race!.view.cars.map((c) => [c.id, c.place, c.lap, c.finishTime, c.lapTimes, c.hits, c.wrecks]);
+    const final = table(pilots[0]!);
+    expect(room.current!.cars.find((c) => c.id === b.id)!.wrecks).toBeGreaterThan(0);
+    for (let i = 0; i < 12; i++) { for (const p of pilots) expect(table(p)).toEqual(final); await frames(pilots, 0.5); }
+    for (const w of wires) expect(w.bytes).toBeLessThan(1400);
+  });
+
+  it('a button pressed for one frame reaches the host in spite of losses', async () => {
+    const room = newRoom({ laps: 9 });
+    const h = new Pilot(await host(room)), a = new Pilot(await enter(wire(room, { latency: 90, jitter: 40, loss: 0.15 }), 'Ada'));
+    h.client.send({ t: 'start' });
+    await frames([h, a], 8);
+    const car = room.current!.cars.find((c) => c.id === a.client.id)!;
+    let used = 0;
+    for (let i = 0; i < 12; i++) {
+      car.item = 'tar' satisfies ItemKind;
+      const before = room.current!.entities.filter((e) => e.owner === car.id).length; // a new crate item would hide the use
+      a.race!.update(0.02, { ...NO_INPUT, throttle: 0.5, item: true });
+      for (let k = 0; k < 40; k++) { await vi.advanceTimersByTimeAsync(20); h.frame(0.02); a.race!.update(0.02, { ...NO_INPUT, throttle: 0.5 }); }
+      if (room.current!.entities.filter((e) => e.owner === car.id).length > before) used++;
+    }
+    expect(used).toBe(12);
+  });
+
+  it('without items or tuning everybody drives the same', async () => {
+    const room = newRoom();
+    const h = await host(room), a = new Pilot(await enter(wire(room), 'Ada', undefined, kit));
+    h.send({ t: 'settings', items: false, tuning: false });
+    h.send({ t: 'start' });
+    await frames([a], 5);
+    expect(a.setup).toMatchObject({ items: false, tuning: false });
+    expect(a.own.loadout).toEqual({ parts: { engine: 0, tyres: 0, chassis: 0, body: 0, nitro: 0 }, gear: { front: null, rear: null, special: null } });
+    expect(a.race!.view.boxes).toHaveLength(0);
   });
 
   it('prediction converges under latency and loss', async () => {
@@ -267,7 +365,7 @@ describe('room', () => {
     let now = 0;
     const room = new Room({ code: 'ABCDE', now: () => now, random, trackId: 'short', bots: 1 });
     const m = room.connect({ send() {}, close() {} }, true);
-    room.receive(m, '{"t":"hello","v":1,"name":"Wirt"}');
+    room.receive(m, '{"t":"hello","v":2,"name":"Wirt"}');
     room.receive(m, '{"t":"start"}');
     now += 60_000;
     room.update();
@@ -279,7 +377,7 @@ describe('room', () => {
     const h = await host(room), ok = new Pilot(await enter(wire(room), 'Ada'));
     const words = ['hello', 'leave', 'profile', 'settings', 'ready', 'start', 'chat', 'input', 'ping', 'join', '__proto__'];
     const values = [null, 0, -1, 1e308, 'x', '', [], {}, true, 'x'.repeat(3000), { throttle: 'a' }, '\u0000', 'kreuzviertel'];
-    const keys = ['v', 'name', 'specId', 'color', 'token', 'trackId', 'laps', 'bots', 'ready', 'text', 'seq', 'input', 'c', '__proto__', 'constructor'];
+    const keys = ['v', 'name', 'specId', 'color', 'token', 'trackId', 'laps', 'bots', 'items', 'tuning', 'loadout', 'ready', 'text', 'seq', 'input', 'c', '__proto__', 'constructor'];
     const pick = <T>(l: T[]): T => l[Math.floor(random() * l.length)]!;
     const garbage = (): unknown => {
       const r = random();
@@ -291,7 +389,7 @@ describe('room', () => {
     h.send({ t: 'start' });
     for (let i = 0; i < 60; i++) {
       const w = wire(room);
-      if (i % 2) w.send(`{"t":"hello","v":1,"name":"F${i}"}`, false);
+      if (i % 2) w.send(`{"t":"hello","v":2,"name":"F${i}"}`, false);
       for (let k = 0; k < 60; k++) w.send(garbage() as string, false);
       await frames([ok], 0.1);
       w.cut();
@@ -302,7 +400,7 @@ describe('room', () => {
 
     const evil: Link = { send() {}, close() {}, onData() {}, onClose() {} };
     const joined = NetClient.attach(evil, profile('x'), { code: 'ABCDE', isHost: false });
-    evil.onData('{"t":"welcome","id":4,"v":1}');
+    evil.onData('{"t":"welcome","id":4,"v":2}');
     evil.onData(JSON.stringify({ t: 'room', room: h.room }));
     const victim = await joined;
     for (let i = 0; i < 3000; i++) evil.onData(garbage());

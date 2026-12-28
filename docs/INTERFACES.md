@@ -46,3 +46,46 @@ The host's browser runs the room (`src/shared/room/room.ts`); host and guests us
 - `class NetRace { constructor(client, setup); update(dtSeconds, input): void; readonly view: RaceState; dispose() }` prediction for the
   own car, interpolation for the others. `view` is always the same object. Call `dispose()` when leaving the race
 - `src/client/net/config.ts`: `netConfigFromUrl(search)` reads `?broker=http://127.0.0.1:9000/teer&ice=none`; `cfg` defaults to it
+
+## Änderungen Items
+`src/shared/types.ts` is unchanged. Additions around it:
+
+Content (`src/shared/content/garage.ts`, also exported by `content/index.ts`)
+- `COOLDOWNS: Record<ItemKind, number>` seconds between two uses, for the cooldown ring
+  (`(cooldownUntil[slot] - tick) / (COOLDOWNS[kind] * TICK_RATE)`)
+- `tunedSpec(spec, parts): CarSpec` driving values with parts, for before/after bars. `grip` may exceed 1. `armour(level)`,
+  `nitroTank(level)`: factors for body and nitro
+- `cleanLoadout(raw: unknown): Loadout` turns anything into a valid loadout (also for localStorage)
+
+Race
+- `createRace` reads `setup.items`, `setup.tuning` (both default true) and `drivers[].loadout`. A missing loadout is the default one; a
+  **bot without a loadout gets a fitting one automatically** (track difficulty, average part level of the people, seed), so callers leave it out.
+  With `tuning: false` everybody gets stock parts and default gear, with `items: false` all gear slots are null and there are no crates
+- `boxPositions(geometry)`: same order as `state.boxes`; a crate is there when `readyAt <= tick`. `h` is the road surface
+- `src/shared/sim/items.ts`: `ENTITY_RADIUS`, `TUNING`, `maxAmmo(kind, level)`
+- Buttons: `front` is held only for `bolts`; every other gear and `item` act once per press. Nothing happens (and no ammo is lost) during
+  the first 3 s, while jammed (gear only), on cooldown, and for rope or radar without a car ahead
+- All `...Until` ticks except `cooldownUntil` are set back to 0 when over. Things on the road of kind tar, plate, cone and tyre have `h` = road surface
+- During a spin the simulation itself turns `heading` once around in 1 s; during `destroyedUntil` the car stands still at `respawn`
+- `SimCar` (what `createRace`, `NetRace.view` and snapshots really contain) also has `protectedUntil` (tick, cannot be hit after a wreck),
+  `ghost` (s, no collisions), `hop` (jump by spring), `slowFactor`
+
+Events (`state.events`, deduplicate by `id`)
+
+| kind | car | target | item |
+|---|---|---|---|
+| pickup | who took the crate | null | the item, or the gear kind that got ammo |
+| use | user | car ahead for `rope`, else null | what was used; `bolts` only once per burst |
+| hit | who shot | who was hit | weapon; also tar, horn, radar, jammer with `damage` 0 |
+| blocked | who shot | who was protected | weapon |
+| destroyed | **the wrecked car** | who gets the credit, or null | last weapon that hit |
+| respawn | the car that returns | null | - |
+
+Network
+- `Profile` has an optional `loadout`; `NetClient` sends it right after the greeting. Later changes: `send({ t: 'profile', loadout })`
+- `settings` takes `items` and `tuning`. Loadouts are part of the `raceStart` setup
+- New `NetError` kind `'host-gone'`: this tab was in that room before and it no longer exists. Stop retrying then
+- `raceEnd` carries the finished table. From then on places, times, laps, hits and wrecks no longer change, neither in later snapshots
+  nor in `NetRace.view`; use either
+- `NetRace.view.events` keeps every event for about 0.5 s; those of other cars appear together with the delayed picture of these cars.
+  Things on the road near the own car are shown in the time of the own car, others in that of the other cars
