@@ -43,3 +43,4 @@ dt { flex: 0 0 18rem; } dd { margin: 0; }
 kbd { font: inherit; font-size: .9em; background: var(--panel); border: 1px solid var(--line); border-bottom-width: 3px; border-radius: 4px; padding: .1em .5em; }
 .note, footer { color: var(--dim); font-size: .95rem; }
 footer { width: min(1120px, 100%); margin: 3rem auto 0; padding: 1.5rem 1.25rem 2rem; border-top: 1px solid var(--line); }
+footer a { color: inherit; }
