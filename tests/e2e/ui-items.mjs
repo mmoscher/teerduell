@@ -65,14 +65,14 @@ const fight = async () => {
   check('Übersicht vor dem Start', /Schraubenschleuder[\s\S]*Teerklecks[\s\S]*Presslufthupe/.test(await p.locator('.hud-outfit').innerText()));
   const L = await mid('.t-left'), F = await mid('.t-front'), K = await mid('.t-rear'), S = await mid('.t-special'), I = await mid('.t-item');
   await until(p, () => window.__teerduell.state().time > 3.3, null, 40_000);
-  // Keep the opponents out of it, so that only our own actions count.
-  await p.evaluate(() => { for (const c of window.__teerduell.state().cars) if (c.isBot) { c.ammo.front = c.ammo.rear = c.ammo.special = 0; c.item = null; } });
+  // Keep the opponents out of it all the time (they refill at crates, and a jammer blocks our gear), so that only our own actions count.
+  await p.evaluate(() => { const calm = () => { for (const c of window.__teerduell.state()?.cars ?? []) if (c.isBot) { c.ammo.front = c.ammo.rear = c.ammo.special = 0; c.item = null; } else c.jammedUntil = 0; }; calm(); setInterval(calm, 8); });
   const a = await me(p); await touch('touchStart', [[1, ...L]]); await sleep(150); await touch('touchStart', [[1, ...L], [2, ...F]]); await until(p, (n) => window.__teerduell.state().cars.find((k) => !k.isBot).ammo.front <= n - 5, a.ammo.front, 6000); const b = await me(p);
   check('Dauerfeuer beim Lenken', b.ammo.front <= a.ammo.front - 3 && b.heading !== a.heading, `${a.ammo.front} -> ${b.ammo.front}`);
   await touch('touchEnd', [[2, ...F]]); await sleep(200); const c = await me(p); await sleep(400); check('Loslassen beendet das Feuer', (await me(p)).ammo.front === c.ammo.front && await p.locator('.t-steer.l').count() === 1);
   await touch('touchStart', [[1, ...L], [3, ...K]]); await touch('touchEnd', [[3, ...K]]); await until(p, (n) => window.__teerduell.state().cars.find((k) => !k.isBot).ammo.rear < n, c.ammo.rear, 3000); check('Heck mit kurzem Tipp', true); check('Abklingring läuft', (await p.locator('.t-rear.cool').count()) === 1);
   await touch('touchStart', [[1, ...L], [4, ...S]]); await touch('touchEnd', []); await until(p, (n) => window.__teerduell.state().cars.find((k) => !k.isBot).ammo.special < n, c.ammo.special, 3000); check('Spezial', true);
-  await p.evaluate(() => { window.__teerduell.state().cars.find((k) => !k.isBot).item = 'service'; }); await until(p, () => !document.querySelector('.t-item').matches('.none'), null, 3000); check('Karte zeigt den Fund', /Pannendienst/.test(await p.locator('.hud-find.show').innerText())); await sleep(200); await shot(p, 'items-kiste');
+  await p.evaluate(() => { window.__teerduell.state().cars.find((k) => !k.isBot).item = 'service'; }); await until(p, () => !document.querySelector('.t-item').matches('.none'), null, 3000); await until(p, () => /Pannendienst/.test(document.querySelector('.hud-find.show')?.textContent ?? ''), null, 3000); check('Karte zeigt den Fund', true); await sleep(200); await shot(p, 'items-kiste');
   await touch('touchStart', [[5, ...I]]); await touch('touchEnd', []); await until(p, () => window.__teerduell.state().cars.find((k) => !k.isBot).item === null, null, 3000); check('Item aus der Kiste', true);
   // Wreck: somebody else had the last hit.
   const was = await p.evaluate(() => { const s = window.__teerduell.state(), c = s.cars.find((k) => !k.isBot), o = s.cars.find((k) => k.isBot); c.shieldUntil = 0; c.lastHitBy = o.id; c.lastHitAt = s.tick; c.damage = 1; return { x: c.x, y: c.y, name: o.name }; });

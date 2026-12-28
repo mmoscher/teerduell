@@ -4,7 +4,7 @@
  */
 import { CARS, defaultLoadout, TRACKS } from '../content';
 import { hash01 } from '../sim/hash';
-import { createRace, stepRace, type SimCar, type SimState } from '../sim/race';
+import { createRace, settleBots, stepRace, type SimCar, type SimState } from '../sim/race';
 import {
   MAX_CARS, NO_INPUT, PROTOCOL_VERSION, TICK_RATE,
   type ByeReason, type CarInput, type ClientMsg, type LobbyPlayer, type Loadout, type RaceSetup, type RoomInfo, type ServerMsg,
@@ -360,6 +360,7 @@ export class Room {
     stepRace(s, inputs);
     if (wasRacing && !this.racing) {
       this.endedAt = s.tick;
+      settleBots(s);
       this.toDrivers(packState(this.race, s, true), false);
       this.sendInfo();
     } else if (s.tick % SNAP_EVERY === 0) this.toDrivers(packState(this.race, s), true);

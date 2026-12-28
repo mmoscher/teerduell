@@ -59,7 +59,7 @@ export class Settler {
     // People who did not finish stay without a time.
     const waiting = () => s.time < this.limit && s.cars.some((c) => c.isBot && c.finishTime === null);
     while (waiting()) {
-      for (let i = 0; i < 6; i++) stepRace(s, new Map());
+      for (let i = 0; i < 6; i++) { s.phase = 'racing'; stepRace(s, new Map()); } // laps count only while racing
       if (performance.now() > end) return !waiting();
     }
     return true;

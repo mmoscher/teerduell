@@ -208,7 +208,7 @@ kbd { font: inherit; font-size: .8em; padding: 0 6px; margin-left: 8px; border: 
   .hud-place .letters { font-size: 42px; } .hud-place { font-size: 1.1rem; } .hud-tl { left: calc(14px + var(--sl)); top: calc(12px + var(--st)); gap: 14px; } .hud-lap { font-size: 1.3rem; }
   .hud .minimap { width: 96px; height: 82px; } .hud-tr { top: calc(10px + var(--st)); right: calc(12px + var(--sr)); gap: 6px; } .hud-corner { flex-direction: row-reverse; }
   .hud-tc { top: 0; padding: calc(4px + var(--st)) 20px 5px; } .hud-time { font-size: 1.2rem; } .hud-sub { font-size: .74rem; } .hud-toast { top: calc(56px + var(--st)); font-size: 1.05rem; } .hud-order { display: none; }
-  .hud-outfit { top: calc(36px + var(--st)); gap: 4px; } .hud-outfit > div { width: auto; min-width: 84px; padding: 3px 6px 4px; } .hud-outfit b { font-size: .68rem; } .hud-outfit small, .hud-outfit span { font-size: .64rem; } .hud-outfit .ico { width: 24px; height: 24px; } .hud-find { top: 58px; padding: 5px 16px 5px 10px; } .hud-find .ico { width: 34px; height: 34px; } .hud-find b { font-size: 1.15rem; } .hud-centre.count { top: 52%; }
+  .hud-outfit { top: calc(36px + var(--st)); gap: 4px; } .hud-outfit > div { width: auto; min-width: 84px; padding: 3px 6px 4px; } .hud-outfit b { font-size: .68rem; } .hud-outfit small, .hud-outfit span { font-size: .64rem; } .hud-outfit .ico { width: 24px; height: 24px; } .hud-find { top: calc(98px + var(--st)); padding: 5px 16px 5px 10px; } .hud-find .ico { width: 34px; height: 34px; } .hud-find b { font-size: 1.15rem; } .hud-centre.count { top: 52%; }
   .hud-centre.count .letters { font-size: 82px; } .hud-centre.wrong .letters { font-size: 28px; }
 }
 @media (max-height: 560px) and (orientation: landscape) {

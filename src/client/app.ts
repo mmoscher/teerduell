@@ -46,6 +46,7 @@ export class App {
     this.flow = new OnlineFlow(this);
     document.body.classList.toggle('touch-device', this.touch);
     this.stage.onRestored = () => { this.rebuild = true; };
+    this.stage.onTooSlow = () => this.applyTier();
 
     this.input.onNav = (a) => {
       audio.unlock(); document.body.classList.add('kbd');
@@ -210,9 +211,9 @@ export class App {
   chooseCar(back: () => void, action: string): void { this.go(carScreen(this, back, action, back)); }
 
   // ---- settings and background ----
+  private applyTier(): void { if (JSON.stringify(currentTier()) !== JSON.stringify(this.stage.tier)) { this.stage.applyQuality(); this.rebuild = true; } }
   applySettings(): void {
-    const t = currentTier();
-    if (JSON.stringify(t) !== JSON.stringify(this.stage.tier)) { this.stage.applyQuality(); this.rebuild = true; }
+    this.applyTier();
     if (this.game) { this.game.refreshTouch(); if (this.game.view.mode !== (settings.chase ? 'chase' : 'iso')) this.game.view.toggleCamera(); }
   }
   /** A race of the computer drivers behind the menus. */

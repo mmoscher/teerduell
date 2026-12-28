@@ -1,35 +1,77 @@
 import * as THREE from 'three';
+import { noiseTexture } from './textures';
 import type { ThemeLook } from './themes';
 
-const VERT = `attribute float size; attribute vec4 tint; varying vec4 vTint; uniform float viewH;
-void main(){ vTint=tint; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=max(1.,size*viewH*.5*projectionMatrix[1][1]/gl_Position.w); }`;
-const FRAG = `varying vec4 vTint; void main(){ vec2 d=gl_PointCoord-.5; float a=1.-smoothstep(.55,1.,length(d)*2.); if(a*vTint.a<.01) discard; gl_FragColor=vec4(vTint.rgb,vTint.a*a);
+const VERT = `attribute float size; attribute vec4 tint; varying vec4 vTint; varying vec2 vSeed; uniform float viewH;
+#ifdef HEAT
+attribute float heat; varying float vHeat;
+#endif
+void main(){ vTint=tint; vSeed=fract(vec2(float(gl_VertexID)*.618,float(gl_VertexID)*.381));
+#ifdef HEAT
+vHeat=heat;
+#endif
+vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=max(1.,size*viewH*.5*projectionMatrix[1][1]/gl_Position.w); }`;
+/** Snow, leaves and dust: plain soft dots. */
+const DOT = `varying vec4 vTint; void main(){ vec2 d=gl_PointCoord-.5; float a=1.-smoothstep(.55,1.,length(d)*2.); if(a*vTint.a<.01) discard; gl_FragColor=vec4(vTint.rgb,vTint.a*a);
 #include <colorspace_fragment>
 }`;
-const pointMaterial = () => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FRAG, uniforms: { viewH: { value: 720 } }, transparent: true, depthWrite: false });
+/** Puffs: ragged and lit from above when they are smoke, glowing when heat is 1. Colours are premultiplied, so both share one draw call. */
+const PUFF = `varying vec4 vTint; varying vec2 vSeed; varying float vHeat; uniform sampler2D uNoise;
+void main(){ vec2 d=gl_PointCoord-.5; float l=length(d)*2.; if(l>1.) discard;
+  float n=texture2D(uNoise,gl_PointCoord*.28+vSeed).r;
+  float smoke=smoothstep(1.,.25,l+(n-.5)*.9)*(.65+.35*n), glow=pow(1.-l,1.6)*1.25;
+  vec3 c=vTint.rgb*mix(1.12-gl_PointCoord.y*.5+(n-.5)*.3,1.,vHeat); float a=vTint.a*mix(smoke,glow,vHeat);
+  if(a<.004) discard; gl_FragColor=vec4(c,1.);
+#include <colorspace_fragment>
+  gl_FragColor=vec4(gl_FragColor.rgb*a,a*(1.-vHeat)); }`;
+const HALO = `varying vec4 vTint; void main(){ float l=length(gl_PointCoord-.5)*2.; if(l>1.) discard; float a=pow(1.-l,2.4)+.35*pow(1.-l,9.); gl_FragColor=vec4(vTint.rgb,1.);
+#include <colorspace_fragment>
+  gl_FragColor.rgb*=a*vTint.a; }`;
+const pointMaterial = () => new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: DOT, uniforms: { viewH: { value: 720 } }, transparent: true, depthWrite: false });
 
-/** Ring buffer of soft round puffs: smoke, dust, sparks, spray. */
+/** Additive light spots of any size in one draw call: lamps, brake lights, engine flames, fireballs. */
+export class HaloField {
+  readonly points: THREE.Points; readonly material: THREE.ShaderMaterial;
+  private readonly geo = new THREE.BufferGeometry(); private readonly pos: Float32Array; private readonly size: Float32Array; private readonly tint: Float32Array; private k = 0;
+  constructor(readonly n: number) {
+    this.pos = new Float32Array(n * 3); this.size = new Float32Array(n); this.tint = new Float32Array(n * 4);
+    this.material = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: HALO, uniforms: { viewH: { value: 720 } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor });
+    for (const [name, a, w] of [['position', this.pos, 3], ['size', this.size, 1], ['tint', this.tint, 4]] as const) this.geo.setAttribute(name, new THREE.BufferAttribute(a, w).setUsage(THREE.DynamicDrawUsage));
+    this.points = new THREE.Points(this.geo, this.material); this.points.frustumCulled = false; this.points.renderOrder = 17;
+  }
+  add(x: number, y: number, z: number, size: number, c: THREE.Color, alpha: number): void {
+    if (this.k >= this.n) return;
+    const i = this.k++, p = i * 3, t = i * 4; this.pos[p] = x; this.pos[p + 1] = y; this.pos[p + 2] = z; this.size[i] = size; this.tint[t] = c.r; this.tint[t + 1] = c.g; this.tint[t + 2] = c.b; this.tint[t + 3] = alpha;
+  }
+  /** Shows what was added since the last call. */
+  flush(): void { this.geo.setDrawRange(0, this.k); this.points.visible = this.k > 0; for (const a of ['position', 'size', 'tint']) this.geo.getAttribute(a).needsUpdate = true; this.k = 0; }
+  dispose(): void { this.geo.dispose(); this.material.dispose(); }
+}
+
+/** Ring buffer of soft puffs: smoke, dust, sparks, spray, fire. */
 export class Particles {
   readonly points: THREE.Points;
   private readonly geo = new THREE.BufferGeometry();
-  readonly material = pointMaterial();
+  readonly material = new THREE.ShaderMaterial({ defines: { HEAT: '' }, vertexShader: VERT, fragmentShader: PUFF, uniforms: { viewH: { value: 720 }, uNoise: { value: noiseTexture() } }, transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
+  private readonly heat: Float32Array;
   private readonly pos: Float32Array; private readonly size: Float32Array; private readonly tint: Float32Array;
   private readonly vel: Float32Array; private readonly life: Float32Array; private readonly span: Float32Array; private readonly grow: Float32Array; private readonly alpha: Float32Array; private readonly fall: Float32Array;
   private next = 0;
   constructor(readonly n: number) {
     const f = (k: number) => new Float32Array(n * k);
-    this.pos = f(3); this.size = f(1); this.tint = f(4); this.vel = f(3); this.life = f(1); this.span = f(1).fill(1); this.grow = f(1); this.alpha = f(1); this.fall = f(1);
+    this.pos = f(3); this.size = f(1); this.tint = f(4); this.vel = f(3); this.life = f(1); this.span = f(1).fill(1); this.grow = f(1); this.alpha = f(1); this.fall = f(1); this.heat = f(1);
+    this.geo.setAttribute('heat', new THREE.BufferAttribute(this.heat, 1));
     this.geo.setAttribute('position', new THREE.BufferAttribute(this.pos, 3));
     this.geo.setAttribute('size', new THREE.BufferAttribute(this.size, 1));
     this.geo.setAttribute('tint', new THREE.BufferAttribute(this.tint, 4));
     this.points = new THREE.Points(this.geo, this.material);
     this.points.frustumCulled = false; this.points.renderOrder = 15;
   }
-  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, c: THREE.Color, o: { size: number; grow: number; life: number; alpha: number; fall?: number }): void {
-    const i = this.next; this.next = (i + 1) % this.n;
-    this.pos.set([x, y, z], i * 3); this.vel.set([vx, vy, vz], i * 3);
+  emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, c: THREE.Color, o: { size: number; grow: number; life: number; alpha: number; fall?: number; /** 1 = glows, 0 = smoke */ heat?: number }): void {
+    const i = this.next, k = i * 3; this.next = (i + 1) % this.n;
+    this.pos[k] = x; this.pos[k + 1] = y; this.pos[k + 2] = z; this.vel[k] = vx; this.vel[k + 1] = vy; this.vel[k + 2] = vz; this.heat[i] = o.heat ?? 0;
     this.size[i] = o.size; this.grow[i] = o.grow; this.life[i] = this.span[i] = o.life; this.alpha[i] = o.alpha; this.fall[i] = o.fall ?? 0;
-    this.tint.set([c.r, c.g, c.b, o.alpha], i * 4);
+    this.tint[i * 4] = c.r; this.tint[i * 4 + 1] = c.g; this.tint[i * 4 + 2] = c.b; this.tint[i * 4 + 3] = o.alpha;
   }
   update(dt: number, viewH: number): void {
     this.material.uniforms.viewH!.value = viewH;
@@ -42,7 +84,7 @@ export class Particles {
       this.size[i]! += this.grow[i]! * dt;
       this.tint[i * 4 + 3] = this.alpha[i]! * Math.max(0, this.life[i]! / this.span[i]!);
     }
-    for (const a of ['position', 'size', 'tint']) this.geo.getAttribute(a).needsUpdate = true;
+    for (const a of ['position', 'size', 'tint', 'heat']) this.geo.getAttribute(a).needsUpdate = true;
   }
   dispose(): void { this.geo.dispose(); this.material.dispose(); }
 }
@@ -54,7 +96,7 @@ export class SkidMarks {
   private readonly mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -5, polygonOffsetUnits: -12,
     vertexShader: 'attribute float a; varying float v; void main(){ v=a; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
-    fragmentShader: 'varying float v; void main(){ gl_FragColor=vec4(.05,.05,.06,v); }',
+    fragmentShader: 'varying float v; void main(){ gl_FragColor=vec4(.022,.022,.028,v); }',
   });
   private readonly pos: THREE.BufferAttribute; private readonly al: THREE.BufferAttribute;
   private next = 0;

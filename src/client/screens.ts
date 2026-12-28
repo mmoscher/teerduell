@@ -9,6 +9,7 @@ import { garage, loadoutOf, paint } from './garage';
 import { garageScreen, purse } from './garageScreen';
 import { helpScreen } from './help';
 import { clamp, CUP_POINTS, formatTime, ranking, type CupEntry } from './logic';
+import { forgetWeak } from './render/stage';
 import { bestTimes, cupTrophies, saveSettings, settings, type Quality, type Steering } from './store';
 import { button, h, hex, stepper } from './ui/dom';
 import { lettering } from './ui/glyphs';
@@ -171,7 +172,7 @@ export function settingsScreen(app: App, back: () => void): Screen {
   ];
   return frame('settings', 'Einstellungen', () => { app.applySettings(); back(); }, [
     h('div', { class: 'panel set' }, h('h2', {}, 'Ton und Bild'), volume('Musik', 'music'), volume('Effekte', 'sfx'),
-      stepper('Grafik', () => Q[settings.quality], (d) => { saveSettings({ quality: pickNext(['auto', 'niedrig', 'mittel', 'hoch'] as const, settings.quality, d) }); }).el,
+      stepper('Grafik', () => Q[settings.quality], (d) => { forgetWeak(); saveSettings({ quality: pickNext(['auto', 'niedrig', 'mittel', 'hoch'] as const, settings.quality, d) }); }).el,
       stepper('Kamera', () => (settings.chase ? 'Hinter dem Auto' : 'Schräg von oben'), () => saveSettings({ chase: !settings.chase })).el,
       canFullscreen() ? button('Vollbild umschalten', () => void toggleFullscreen()) : null),
     h('div', { class: 'panel set' }, h('h2', {}, 'Touch-Steuerung'), steerStepper((t) => { note.textContent = t; }), sense, toggle('Gas', 'autoThrottle', ['Automatisch', 'Eigene Taste']), toggle('Vibration', 'haptics', ['An', 'Aus']), note,

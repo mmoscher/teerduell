@@ -19,6 +19,8 @@ try {
   const L = await mid('.t-left'), R = await mid('.t-right'), B = await mid('.t-brake'), N = await mid('.t-nitro'), D = await mid('.t-drift');
   const lit = () => p.evaluate(() => [document.querySelector('.t-steer').matches('.l') ? 'L' : '', document.querySelector('.t-steer').matches('.r') ? 'R' : '', ...['brake', 'nitro', 'drift'].map((k) => (document.querySelector(`.t-${k}`).matches('.on') ? k : ''))].filter(Boolean).join('+'));
   await until(p, () => window.__teerduell.state().time > 1.5);
+  // Nobody may hit the car while its reactions are measured.
+  await p.evaluate(() => { for (const c of window.__teerduell.state().cars) if (c.isBot) { c.ammo.front = c.ammo.rear = c.ammo.special = 0; c.item = null; } else c.protectedUntil = 1e9; });
   const me = async () => (await state(p)).cars.find((c) => !c.isBot), v = (c) => Math.hypot(c.vx, c.vy);
   const c0 = await me(); check('Auto-Gas fährt an', v(c0) > 3, v(c0).toFixed(1));
 

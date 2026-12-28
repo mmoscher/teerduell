@@ -113,7 +113,6 @@ export class Press {
     return this.held || now < this.until;
   }
 }
-/** Remembers how long a cooldown was when it began, so its ring can run from full to empty. */
 /** Fine around the middle, full at the end. */
 export const steerCurve = (v: number, dead: number): number => { const k = clamp((Math.abs(v) - dead) / (1 - dead), 0, 1); return Math.sign(v) * (0.6 * k + 0.4 * k ** 3); };
 /** How far the held phone is turned like a steering wheel, degrees; right is positive. Uses gravity only, so it works lying flat as well as upright. */
@@ -124,6 +123,7 @@ export function wheelAngle(beta: number, gamma: number, screenAngle: number): nu
 /** At speed the tyres allow only part of the steering rate. Full deflection of a thumb or phone means that part, so none of the way is dead. */
 export const steerShare = (spec: CarSpec, speed: number, drift: boolean): number => clamp((drift ? 1.9 : 1.12) * 1.2 * (16 + 16 * spec.grip) / Math.max(1, speed) / (spec.handling * (drift ? 1.25 : 1)), 0.2, 1);
 
+/** Remembers how long a cooldown was when it began, so its ring can run from full to empty. */
 export class CooldownRing {
   private until = 0; private span = 1;
   /** 0 = ready, 1 = just used. */

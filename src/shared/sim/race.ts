@@ -84,6 +84,16 @@ export function stepRace(state: RaceState, inputs: ReadonlyMap<number, CarInput>
   if (isOver(state)) state.phase = 'finished';
 }
 
+/** The race is over because all people are through: work out when the computer drivers would have arrived. Cars stay where they are. */
+export function settleBots(state: SimState): void {
+  const open = (c: CarState): boolean => c.isBot && c.finishTime === null;
+  if (!state.cars.some((c) => !c.isBot && c.finishTime !== null) || !state.cars.some(open)) return;
+  const s = structuredClone(state), limit = Math.min(...state.cars.map((c) => c.finishTime ?? Infinity)) + FINISH_TIMEOUT;
+  while (s.time < limit && s.cars.some(open)) { s.phase = 'racing'; stepRace(s, new Map()); } // laps count only while racing
+  state.cars.forEach((c, i) => { const e = s.cars[i]!; if (open(c) && e.finishTime !== null) { c.finishTime = e.finishTime; c.lapTimes = e.lapTimes; c.lap = e.lap; } });
+  updatePlaces(state.cars);
+}
+
 function updatePlaces(cars: CarState[]): void {
   const order = [...cars].sort((a, b) => {
     if (a.finishTime !== null || b.finishTime !== null) {

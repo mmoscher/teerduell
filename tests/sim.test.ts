@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CARS, TRACKS } from '../src/shared/content';
-import { createRace, FINISH_TIMEOUT, raceDistance, stepRace, type SimState } from '../src/shared/sim/race';
+import { createRace, FINISH_TIMEOUT, raceDistance, settleBots, stepRace, type SimState } from '../src/shared/sim/race';
 import { getGeometry, registerTrack } from '../src/shared/sim/track';
 import { NO_INPUT, type CarInput, type RaceSetup, type TrackPoint } from '../src/shared/types';
 
@@ -192,5 +192,18 @@ describe('bots', () => {
     expect(resets).toBeLessThanOrEqual(1);
     expect(longest).toBeLessThan(70); // straight road after every ramp
     expect(new Set(s.cars.map((c) => c.place)).size).toBe(8);
+  });
+});
+
+describe('settling', () => {
+  it('gives late computer drivers their time without moving anybody', () => {
+    const s = createRace({ trackId: TRACKS[0]!.id, seed: 3, laps: 1, drivers: CARS.slice(0, 4).map((c, i) => ({ id: i + 1, name: '', specId: c.id, color: 0, isBot: i > 0 })) });
+    while (s.time < 12) stepRace(s, new Map());
+    s.cars[0]!.finishTime = 12; s.phase = 'finished';
+    const at = s.cars.map((c) => [c.x, c.y]), tick = s.tick;
+    settleBots(s);
+    for (const c of s.cars.slice(1)) { expect(c.finishTime).toBeGreaterThan(12); expect(c.lapTimes).toHaveLength(1); }
+    expect(s.cars.map((c) => [c.x, c.y])).toEqual(at); expect(s.tick).toBe(tick); expect(s.cars[0]!.place).toBe(1);
+    expect(new Set(s.cars.map((c) => c.place)).size).toBe(4);
   });
 });
