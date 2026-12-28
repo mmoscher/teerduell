@@ -92,7 +92,7 @@ input:focus { box-shadow: 0 0 0 3px var(--sun); }
 
 .settings .body { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 400px), 1fr)); align-content: start; }
 .set h2 { margin-bottom: 10px; } .set .btn { margin-top: 10px; } .set .hint { margin-top: 10px; } .wide { grid-column: 1 / -1; }
-.keys { width: 100%; border-collapse: collapse; font-size: .95rem; } .keys td, .keys th { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--tar3); } .keys th { color: var(--dim); font-weight: 400; } .keys td + td { font-weight: 400; }
+table.keys { width: 100%; border-collapse: collapse; font-size: .95rem; } .keys td, .keys th { text-align: left; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--tar3); } .keys th { color: var(--dim); font-weight: 400; } .keys td + td { font-weight: 400; }
 
 .dialog { max-width: 520px; justify-content: center; } .dialog.wide { max-width: 760px; } .dialog .body { flex: 0 1 auto; } .dialog .menu { width: 100%; }
 .results { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } .results th { text-align: left; font-weight: 400; color: var(--dim); font-size: .85rem; } .results td { padding: 6px 8px 6px 0; border-top: 1px solid var(--tar3); }

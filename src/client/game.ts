@@ -90,7 +90,15 @@ export class Game {
     this.topSpeed = me ? getCar(me.specId).topSpeed : 55;
     this.ghost = o.solo ? loadGhost(o.trackId) : null;
     this.hud = new Hud(o.trackId, o.solo, smallScreen());
-    const btn = (label: string, cls: string, act: () => void) => h('button', { type: 'button', class: `hud-btn ${cls}`, 'aria-label': label, tabindex: '-1', onclick: act });
+    // Browsers send a click only for the first finger, so touches act on pointerup instead.
+    const btn = (label: string, cls: string, act: () => void) => {
+      let touched = -1000;
+      return h('button', {
+        type: 'button', class: `hud-btn ${cls}`, 'aria-label': label, tabindex: '-1',
+        onpointerup: (e: PointerEvent) => { if (e.pointerType === 'touch') { touched = e.timeStamp; act(); } },
+        onclick: (e: MouseEvent) => { if (e.timeStamp - touched > 700) act(); },
+      });
+    };
     this.hud.corner.append(btn('Kamera wechseln', 'cam', () => this.camera()), btn('Pause', 'pause', () => o.onPause()));
     this.el = h('div', { class: 'game' }, this.hud.el);
     this.buildView();
