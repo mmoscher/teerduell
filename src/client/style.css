@@ -73,6 +73,7 @@ input:focus { box-shadow: 0 0 0 3px var(--sun); }
 .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 6px; }
 .card { padding: 10px; background: var(--tar2); border-bottom: 5px solid var(--th, var(--tar3)); }
 .card-in { display: grid; justify-items: center; gap: 3px; } .card .minimap { max-width: 100%; }
+.card { container-type: inline-size; } .card-name { max-width: 100%; font-size: min(1em, 10.5cqi); white-space: nowrap; }
 .card.sel { background: var(--tar3); box-shadow: 0 0 0 3px var(--sun); }
 .theme-city { --th: #d98a5a; } .theme-forest { --th: #6cab45; } .theme-desert { --th: #e2a24c; } .theme-snow { --th: #dcecf8; } .theme-harbour { --th: #3f8fb8; } .theme-mountain { --th: #93a08a; } .theme-night { --th: #a24fe0; } .theme-industrial { --th: #b5714a; } .theme-coast { --th: #1fb3b8; }
 .level { display: inline-flex; gap: 3px; vertical-align: middle; } .level i { width: 13px; height: 7px; background: rgba(255, 255, 255, .18); transform: skewX(-18deg); } .level i.on { background: var(--sun); }

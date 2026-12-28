@@ -58,6 +58,8 @@ const desktop = async () => {
   await key('Escape'); await toScreen(p, 'pause'); check('Tastaturwege', true);
 };
 const tapClick = (p, t) => p.locator('button:visible', { hasText: t }).first().click();
-await Promise.all([guard('Handy', phone), guard('Cup', cup), (async () => { await guard('hochkant', portrait); await guard('Computer', desktop); })()]);
+// UI_ONLY=handy,cup,menues picks parts; the cup alone needs about four minutes.
+const only = process.env.UI_ONLY?.split(','), part = (name, f) => (!only || only.includes(name) ? f() : null);
+await Promise.all([part('handy', () => guard('Handy', phone)), part('cup', () => guard('Cup', cup)), part('menues', async () => { await guard('hochkant', portrait); await guard('Computer', desktop); })]);
 if (env.problems.length) { failed = true; console.log('PROBLEME', [...new Set(env.problems)].join('\n')); }
 await env.close(); process.exit(failed ? 1 : 0);
