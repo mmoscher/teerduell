@@ -3,7 +3,7 @@ export const TICK_RATE = 60;
 export const DT = 1 / TICK_RATE;
 export const SNAPSHOT_RATE = 20;
 export const MAX_CARS = 8;
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 export type Theme = 'city' | 'forest' | 'desert' | 'snow' | 'harbour' | 'mountain' | 'night' | 'industrial' | 'coast';
 export type Surface = 'asphalt' | 'gravel' | 'ice' | 'offroad';
@@ -37,10 +37,40 @@ export interface CarSpec {
   mass: number;          // kg
 }
 
-export interface CarInput { throttle: number; brake: number; steer: number; handbrake: boolean; nitro: boolean }
-export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
+export interface CarInput { throttle: number; brake: number; steer: number; handbrake: boolean; nitro: boolean; /** use the held item; acts on the press, not while held */ item: boolean;
+  /** mounted gear; front is held for rapid fire, the others act on the press */ front: boolean; rear: boolean; special: boolean }
+export const NO_INPUT: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false, item: false, front: false, rear: false, special: false };
+
+// ---- items ----
+/** tar: sticky puddle behind; cone: flies straight; tyre: rolls along the road to the next car ahead; horn: shock wave;
+ *  spring: jump; rope: pulls towards the car ahead; radar: slows everyone ahead; service: repair and shield;
+ *  bolts: rapid-fire bolt thrower; plate: vibrating road plate that tosses a car up; jammer: blocks the gear of nearby cars. */
+export type ItemKind = 'tar' | 'cone' | 'tyre' | 'horn' | 'spring' | 'rope' | 'radar' | 'service' | 'bolts' | 'plate' | 'jammer';
+export const ITEM_KINDS: readonly ItemKind[] = ['tar', 'cone', 'tyre', 'horn', 'spring', 'rope', 'radar', 'service', 'bolts', 'plate', 'jammer'];
+// ---- garage ----
+export type PartId = 'engine' | 'tyres' | 'chassis' | 'body' | 'nitro';
+export const PART_IDS: readonly PartId[] = ['engine', 'tyres', 'chassis', 'body', 'nitro'];
+export const MAX_PART_LEVEL = 4; // 0 = stock
+export type GearSlot = 'front' | 'rear' | 'special';
+export const GEAR_SLOTS: readonly GearSlot[] = ['front', 'rear', 'special'];
+export const MAX_GEAR_LEVEL = 3; // 1..3
+export interface MountedGear { kind: ItemKind; level: number }
+export interface Loadout { parts: Record<PartId, number>; gear: Record<GearSlot, MountedGear | null> }
+
+/** Crate on the road; positions follow from the track, so only the respawn tick is state. */
+export interface ItemBox { readyAt: number }
+/** Thing on the track that was released by a car. */
+export interface ItemEntity { id: number; kind: 'tar' | 'cone' | 'tyre' | 'bolt' | 'plate'; owner: number; x: number; y: number; h: number; heading: number; vx: number; vy: number; until: number }
+/** One-shot happening for effects and sound; kept in the state for about 0.5 s. */
+export interface ItemEvent { id: number; tick: number; kind: 'pickup' | 'use' | 'hit' | 'blocked' | 'breakdown'; item: ItemKind; car: number; target: number | null }
 
 export interface CarState {
+  item: ItemKind | null;   // found in a crate, single use
+  loadout: Loadout; ammo: Record<GearSlot, number>; cooldownUntil: Record<GearSlot, number>;
+  jammedUntil: number; breakdownUntil: number; // ticks; 0 = off
+  hits: number;            // hits landed on others, for the reward
+  spinUntil: number; slowUntil: number; shieldUntil: number; // ticks; 0 = off
+  ropeTarget: number | null; ropeUntil: number;
   id: number; name: string; specId: string; color: number; isBot: boolean;
   x: number; y: number; h: number; heading: number;
   vx: number; vy: number; vh: number;
@@ -62,20 +92,24 @@ export interface RaceState {
   time: number;        // race seconds; negative during countdown
   trackId: string; laps: number;
   cars: CarState[];
+  items: boolean;      // items enabled in this race
+  boxes: ItemBox[]; entities: ItemEntity[]; events: ItemEvent[];
 }
 export interface RaceSetup {
   trackId: string; laps?: number; seed: number;
-  drivers: { id: number; name: string; specId: string; color: number; isBot: boolean }[];
+  items?: boolean;     // default true; time trial uses false
+  tuning?: boolean;    // default true; false = stock parts and the standard gear for everyone
+  drivers: { id: number; name: string; specId: string; color: number; isBot: boolean; loadout?: Loadout }[];
 }
 
 // ---- network: between a room in the host's browser and its members ----
 export interface LobbyPlayer { id: number; name: string; specId: string; color: number; ready: boolean; host: boolean }
-export interface RoomInfo { code: string; trackId: string; laps: number; bots: number; players: LobbyPlayer[]; racing: boolean }
+export interface RoomInfo { code: string; trackId: string; laps: number; bots: number; items: boolean; tuning: boolean; players: LobbyPlayer[]; racing: boolean }
 export type ClientMsg =
   | { t: 'hello'; v: number; name: string; specId: string; color: number; token?: string } // sent by NetClient itself
   | { t: 'leave' }
-  | { t: 'profile'; name?: string; specId?: string; color?: number }
-  | { t: 'settings'; trackId?: string; laps?: number; bots?: number }
+  | { t: 'profile'; name?: string; specId?: string; color?: number; loadout?: Loadout }
+  | { t: 'settings'; trackId?: string; laps?: number; bots?: number; items?: boolean; tuning?: boolean }
   | { t: 'ready'; ready: boolean } | { t: 'start' } | { t: 'chat'; text: string }
   | { t: 'input'; seq: number; input: CarInput } // packed, see shared/room/codec.ts
   | { t: 'ping'; c: number };

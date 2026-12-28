@@ -28,3 +28,4 @@ export function getCar(id: string): CarSpec {
   if (!car) throw new Error(`Unbekanntes Fahrzeug: ${id}`);
   return car;
 }
+export * from './garage';
