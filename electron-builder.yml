@@ -1,0 +1,19 @@
+appId: de.teerduell.game
+productName: Teerduell
+directories: { output: release, buildResources: build }
+files: [dist/**, dist-electron/**, package.json, "!node_modules/**"]
+artifactName: Teerduell-${version}-${os}-${arch}.${ext}
+linux:
+  target: [AppImage, tar.gz]
+  category: Game
+  icon: build/icon.png
+  maintainer: Teerduell
+mac:
+  target: [{ target: dmg, arch: [universal] }, { target: zip, arch: [universal] }]
+  category: public.app-category.racing-games
+  icon: build/icon.png
+  identity: "-"
+win:
+  target: [{ target: nsis, arch: [x64] }, { target: zip, arch: [x64] }]
+  icon: build/icon.png
+nsis: { oneClick: false, allowToChangeInstallationDirectory: true }
