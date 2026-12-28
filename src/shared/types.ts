@@ -62,13 +62,17 @@ export interface ItemBox { readyAt: number }
 /** Thing on the track that was released by a car. */
 export interface ItemEntity { id: number; kind: 'tar' | 'cone' | 'tyre' | 'bolt' | 'plate'; owner: number; x: number; y: number; h: number; heading: number; vx: number; vy: number; until: number }
 /** One-shot happening for effects and sound; kept in the state for about 0.5 s. */
-export interface ItemEvent { id: number; tick: number; kind: 'pickup' | 'use' | 'hit' | 'blocked' | 'breakdown'; item: ItemKind; car: number; target: number | null }
+export interface ItemEvent { id: number; tick: number; kind: 'pickup' | 'use' | 'hit' | 'blocked' | 'destroyed' | 'respawn'; item: ItemKind; car: number; target: number | null;
+  /** damage dealt 0..1, after armour and hit quality; 0 when not a hit */ damage: number; x: number; y: number; h: number }
 
 export interface CarState {
   item: ItemKind | null;   // found in a crate, single use
   loadout: Loadout; ammo: Record<GearSlot, number>; cooldownUntil: Record<GearSlot, number>;
-  jammedUntil: number; breakdownUntil: number; // ticks; 0 = off
-  hits: number;            // hits landed on others, for the reward
+  jammedUntil: number;     // tick; 0 = off
+  /** wreck until this tick, then the car returns at `respawn`; 0 = driving */ destroyedUntil: number;
+  respawn: { x: number; y: number; h: number; heading: number } | null;
+  lastHitBy: number | null; // gets the credit for a wreck
+  hits: number; wrecks: number; // landed on others, for the reward
   spinUntil: number; slowUntil: number; shieldUntil: number; // ticks; 0 = off
   ropeTarget: number | null; ropeUntil: number;
   id: number; name: string; specId: string; color: number; isBot: boolean;

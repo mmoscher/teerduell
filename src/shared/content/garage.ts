@@ -37,9 +37,9 @@ export const defaultLoadout = (): Loadout => ({
 });
 
 /** Kronkorken for one finished race. */
-export function raceReward(place: number, cars: number, difficulty: number, laps: number, hits: number): number {
+export function raceReward(place: number, cars: number, difficulty: number, laps: number, hits: number, wrecks: number): number {
   const beaten = Math.max(0, cars - place);
   const distance = Math.min(2, laps / 3);
   const win = place === 1 && cars > 1 ? 100 : 0;
-  return Math.round((100 + 50 * beaten + win) * (0.8 + 0.2 * difficulty) * distance) + 5 * Math.min(40, hits);
+  return Math.round((100 + 50 * beaten + win) * (0.8 + 0.2 * difficulty) * distance) + 5 * Math.min(40, hits) + 60 * Math.min(10, wrecks);
 }
