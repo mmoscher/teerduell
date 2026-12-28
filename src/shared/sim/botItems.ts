@@ -21,9 +21,9 @@ export function botLoadout(seed: number, id: number, difficulty: number, humanLe
     [p, Math.max(0, Math.min(MAX_PART_LEVEL, Math.round(level + (roll(i) - 0.5) * 1.4)))])) as Loadout['parts'];
   const gear = Object.fromEntries(GEAR_SLOTS.map((slot, i) => {
     const kinds = ITEM_KINDS.filter((k) => GEAR[k].slot === slot);
-    const free = kinds.find((k) => GEAR[k].price === 0)!;
+    const free = kinds.filter((k) => GEAR[k].price === 0);
     // Beginners meet mostly the simple things.
-    const kind = roll(20 + i) < 0.25 + 0.18 * Math.max(0, level) ? kinds[Math.floor(roll(30 + i) * kinds.length)]! : free;
+    const kind = roll(20 + i) < 0.25 + 0.18 * Math.max(0, level) ? kinds[Math.floor(roll(30 + i) * kinds.length)]! : free[Math.floor(roll(50 + i) * free.length)]!;
     return [slot, { kind, level: Math.max(1, Math.min(MAX_GEAR_LEVEL, 1 + Math.round(level / 2 + (roll(40 + i) - 0.5) * 0.8))) }];
   })) as Loadout['gear'];
   return { parts, gear };

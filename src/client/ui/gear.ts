@@ -12,13 +12,13 @@ export class GearPanel {
   /** The tiles belong to the HUD on computers and to the touch controls on phones. */
   readonly tiles: Record<FireRole, HTMLElement>;
   readonly bar = h('div', { class: 'gear-bar' });
-  private readonly parts = {} as Record<FireRole, { face: HTMLElement; ammo: HTMLElement; ring: CooldownRing; key: string; angle: number }>;
+  private readonly parts = {} as Record<FireRole, { face: HTMLElement; ammo: HTMLElement; name: HTMLElement; ring: CooldownRing; key: string; angle: number }>;
 
   constructor() {
     const tile = (r: FireRole) => {
-      const face = h('span', { class: 'g-face' }), ammo = h('b', { class: 'g-ammo' });
-      this.parts[r] = { face, ammo, ring: new CooldownRing(), key: '', angle: -1 };
-      return h('div', { hidden: r !== 'item' }, h('i', { class: 'g-ring' }), face, ammo, h('kbd', {}, FIRE_KEYS[r]), h('span', { class: 'g-name' }, SLOT_NAMES[r]));
+      const face = h('span', { class: 'g-face' }), ammo = h('b', { class: 'g-ammo' }), name = h('span', { class: 'g-name' }, SLOT_NAMES[r]);
+      this.parts[r] = { face, ammo, name, ring: new CooldownRing(), key: '', angle: -1 };
+      return h('div', { hidden: r !== 'item' }, h('i', { class: 'g-ring' }), face, ammo, h('kbd', {}, FIRE_KEYS[r]), name);
     };
     this.tiles = { front: tile('front'), rear: tile('rear'), special: tile('special'), item: tile('item') };
     this.dock();
@@ -44,6 +44,7 @@ export class GearPanel {
     if (key !== p.key) {
       if (!p.key.startsWith(`${kind}/`)) {
         p.face.replaceChildren(...(kind ? [icon(kind)] : r === 'item' ? [icon('crate')] : []));
+        p.name.textContent = kind ? GEAR[kind].short : SLOT_NAMES[r];
         e.setAttribute('aria-label', kind ? `${SLOT_NAMES[r]}: ${GEAR[kind].name}` : SLOT_NAMES[r]);
         if (r === 'item' && kind) { e.classList.remove('fresh'); void e.offsetWidth; e.classList.add('fresh'); }
       }

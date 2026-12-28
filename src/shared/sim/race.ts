@@ -26,9 +26,9 @@ export function createRace(setup: RaceSetup): SimState {
     getCar(d.specId); // throws on unknown cars
     const pose = geom.startPose(slot);
     const loc = geom.locate(pose.x, pose.y, pose.h);
-    // Without tuning everybody gets the same; bots without a loadout get a fitting one.
-    const loadout = !tuning ? cleanLoadout(undefined)
-      : d.isBot && !d.loadout ? botLoadout(setup.seed | 0, d.id, geom.def.difficulty, level) : cleanLoadout(d.loadout);
+    // Without tuning everybody drives what the factory built; bots without a loadout get a fitting one.
+    const loadout = !tuning ? cleanLoadout(undefined, d.specId)
+      : d.isBot && !d.loadout ? botLoadout(setup.seed | 0, d.id, geom.def.difficulty, level) : cleanLoadout(d.loadout, d.specId);
     if (!items) loadout.gear = { front: null, rear: null, special: null };
     const ammo = { front: 0, rear: 0, special: 0 };
     for (const k of GEAR_SLOTS) { const gear = loadout.gear[k]; if (gear) ammo[k] = maxAmmo(gear.kind, gear.level); }

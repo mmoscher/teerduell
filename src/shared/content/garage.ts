@@ -12,29 +12,38 @@ export const PARTS: Record<PartId, PartInfo> = {
 
 export interface GearInfo {
   name: string; blurb: string;
+  short: string;                               // on the buttons, up to 9 letters
   slot: GearSlot;
   price: number;                               // level 1; 0 = every player owns it
   upgrades: readonly [number, number];         // level 2 and 3
   ammo: readonly [number, number, number];     // per race and level
 }
 export const GEAR: Record<ItemKind, GearInfo> = {
-  bolts: { name: 'Schraubenschleuder', blurb: 'Dauerfeuer nach vorn. Viele kleine Treffer.', slot: 'front', price: 0, upgrades: [500, 1100], ammo: [60, 80, 110] },
-  cone: { name: 'Leitkegel', blurb: 'Fliegt geradeaus und bringt den Getroffenen ins Schleudern.', slot: 'front', price: 600, upgrades: [600, 1200], ammo: [4, 5, 7] },
-  tyre: { name: 'Reserverad', blurb: 'Rollt die Strecke entlang zum nächsten Auto vor dir.', slot: 'front', price: 1200, upgrades: [900, 1700], ammo: [2, 3, 4] },
-  tar: { name: 'Teerklecks', blurb: 'Klebrige Pfütze hinter dir.', slot: 'rear', price: 0, upgrades: [450, 950], ammo: [3, 4, 6] },
-  plate: { name: 'Rüttelplatte', blurb: 'Bleibt liegen und wirft das nächste Auto in die Luft.', slot: 'rear', price: 900, upgrades: [750, 1400], ammo: [3, 4, 5] },
-  horn: { name: 'Presslufthupe', blurb: 'Druckwelle, die Autos um dich herum wegschiebt.', slot: 'special', price: 500, upgrades: [500, 1000], ammo: [2, 3, 4] },
-  spring: { name: 'Sprungfeder', blurb: 'Satz über Hindernisse und Gegner.', slot: 'special', price: 0, upgrades: [450, 950], ammo: [2, 3, 5] },
-  rope: { name: 'Abschleppseil', blurb: 'Zieht dich an das Auto vor dir heran.', slot: 'special', price: 700, upgrades: [650, 1250], ammo: [2, 3, 4] },
-  radar: { name: 'Blitzer', blurb: 'Bremst kurz alle, die vor dir fahren.', slot: 'special', price: 1000, upgrades: [800, 1500], ammo: [1, 2, 3] },
-  service: { name: 'Pannendienst', blurb: 'Repariert dein Auto und schützt es kurz.', slot: 'special', price: 800, upgrades: [700, 1300], ammo: [1, 2, 3] },
-  jammer: { name: 'Störsender', blurb: 'Legt die Ausrüstung der Autos in deiner Nähe kurz lahm.', slot: 'special', price: 900, upgrades: [750, 1400], ammo: [1, 2, 3] },
+  bolts: { name: 'Schraubenschleuder', short: 'Schrauben', blurb: 'Kurzes Dauerfeuer nach vorn, trifft bis 45 Meter.', slot: 'front', price: 0, upgrades: [500, 1100], ammo: [20, 26, 32] },
+  cone: { name: 'Leitkegel', short: 'Kegel', blurb: 'Fliegt geradeaus und bringt den Getroffenen ins Schleudern.', slot: 'front', price: 0, upgrades: [600, 1200], ammo: [3, 4, 5] },
+  tyre: { name: 'Reserverad', short: 'Rad', blurb: 'Rollt die Strecke entlang zum nächsten Auto vor dir.', slot: 'front', price: 1200, upgrades: [900, 1700], ammo: [1, 2, 3] },
+  tar: { name: 'Teerklecks', short: 'Teer', blurb: 'Klebrige Pfütze hinter dir.', slot: 'rear', price: 0, upgrades: [450, 950], ammo: [2, 3, 4] },
+  plate: { name: 'Rüttelplatte', short: 'Platte', blurb: 'Bleibt liegen und wirft das nächste Auto in die Luft.', slot: 'rear', price: 0, upgrades: [750, 1400], ammo: [2, 3, 4] },
+  horn: { name: 'Presslufthupe', short: 'Hupe', blurb: 'Druckwelle, die Autos um dich herum wegschiebt.', slot: 'special', price: 0, upgrades: [500, 1000], ammo: [2, 3, 4] },
+  spring: { name: 'Sprungfeder', short: 'Sprung', blurb: 'Satz über Hindernisse und Gegner.', slot: 'special', price: 0, upgrades: [450, 950], ammo: [2, 3, 4] },
+  rope: { name: 'Abschleppseil', short: 'Seil', blurb: 'Zieht dich an das Auto vor dir heran.', slot: 'special', price: 700, upgrades: [650, 1250], ammo: [2, 3, 4] },
+  radar: { name: 'Blitzer', short: 'Blitzer', blurb: 'Bremst kurz alle, die vor dir fahren.', slot: 'special', price: 1000, upgrades: [800, 1500], ammo: [1, 2, 3] },
+  service: { name: 'Pannendienst', short: 'Reparatur', blurb: 'Repariert dein Auto und schützt es kurz.', slot: 'special', price: 800, upgrades: [700, 1300], ammo: [1, 2, 3] },
+  jammer: { name: 'Störsender', short: 'Störer', blurb: 'Legt die Ausrüstung der Autos in deiner Nähe kurz lahm.', slot: 'special', price: 900, upgrades: [750, 1400], ammo: [1, 2, 3] },
 };
 
-export const defaultLoadout = (): Loadout => ({
-  parts: { engine: 0, tyres: 0, chassis: 0, body: 0, nitro: 0 },
-  gear: { front: { kind: 'bolts', level: 1 }, rear: { kind: 'tar', level: 1 }, special: { kind: 'spring', level: 1 } },
-});
+/** What a car carries from the factory; only gear with price 0. Neighbours in the field should differ. */
+const FACTORY: Record<string, readonly [ItemKind, ItemKind, ItemKind]> = {
+  brummkreisel: ['cone', 'tar', 'spring'], feldhase: ['cone', 'plate', 'spring'], morgenrot: ['bolts', 'tar', 'horn'], querfalter: ['bolts', 'plate', 'spring'],
+  kielwasser: ['cone', 'tar', 'horn'], rammbart: ['cone', 'plate', 'horn'], nachtschicht: ['bolts', 'tar', 'spring'], donnerkeil: ['bolts', 'plate', 'horn'],
+};
+export function defaultLoadout(specId = ''): Loadout {
+  const [front, rear, special] = FACTORY[specId] ?? ['bolts', 'tar', 'spring'];
+  return {
+    parts: { engine: 0, tyres: 0, chassis: 0, body: 0, nitro: 0 },
+    gear: { front: { kind: front, level: 1 }, rear: { kind: rear, level: 1 }, special: { kind: special, level: 1 } },
+  };
+}
 
 /** Kronkorken for one finished race. */
 export function raceReward(place: number, cars: number, difficulty: number, laps: number, hits: number, wrecks: number): number {
@@ -63,11 +72,11 @@ export function tunedSpec(spec: CarSpec, parts: Record<PartId, number>): CarSpec
   };
 }
 
-/** Any value to a valid loadout: levels clamped, gear only in its own slot. Missing parts are stock, a missing loadout is the default. */
-export function cleanLoadout(raw: unknown): Loadout {
+/** Any value to a valid loadout: levels clamped, gear only in its own slot. Missing parts are stock, a missing loadout is that of the factory. */
+export function cleanLoadout(raw: unknown, specId?: string): Loadout {
   const obj = (v: unknown): Record<string, unknown> | null => typeof v === 'object' && v !== null ? v as Record<string, unknown> : null;
   const level = (v: unknown, lo: number, hi: number): number => typeof v === 'number' && v > lo ? Math.min(hi, Math.floor(v)) : lo;
-  const out = defaultLoadout(), o = obj(raw);
+  const out = defaultLoadout(specId), o = obj(raw);
   if (!o) return out;
   const parts = obj(o.parts), gear = obj(o.gear);
   for (const id of PART_IDS) out.parts[id] = level(parts?.[id], 0, MAX_PART_LEVEL);

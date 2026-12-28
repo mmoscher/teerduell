@@ -8,7 +8,7 @@ import { canFullscreen, toggleFullscreen } from './device';
 import { garage, loadoutOf, paint } from './garage';
 import { garageScreen, purse } from './garageScreen';
 import { helpScreen } from './help';
-import { CUP_POINTS, formatTime, ranking, type CupEntry } from './logic';
+import { clamp, CUP_POINTS, formatTime, ranking, type CupEntry } from './logic';
 import { bestTimes, cupTrophies, saveSettings, settings, type Quality, type Steering } from './store';
 import { button, h, hex, stepper } from './ui/dom';
 import { lettering } from './ui/glyphs';
@@ -42,7 +42,8 @@ export function titleScreen(app: App): Screen {
       button('Garage', () => app.go(garageScreen(app, () => app.title())), { class: 'big' }),
       button('Hilfe', () => app.go(helpScreen(() => app.title())), { class: 'big' }),
       button('Einstellungen', () => app.go(settingsScreen(app, () => app.title())), { class: 'big' }),
-      canFullscreen() ? button('Vollbild', () => void toggleFullscreen(), { class: 'big only-touch' }) : null), purse());
+      canFullscreen() ? button('Vollbild', () => void toggleFullscreen(), { class: 'big only-touch' }) : null,
+      h('div', { class: 'only-touch steer-pick' }, steerStepper())), purse());
   return { name: 'title', el };
 }
 
@@ -144,19 +145,25 @@ export function cupScreen(app: App): Screen {
 }
 
 const pickNext = <T>(list: readonly T[], cur: T, d: number): T => list[(list.indexOf(cur) + d + list.length) % list.length]!;
+const STEER: Record<Steering, string> = { neigen: 'Handy neigen', wischen: 'Daumen schieben', tasten: 'Zwei Tasten' };
+/** How a phone steers; tilting asks for the sensor right in the tap, as iOS demands. */
+export function steerStepper(note: (text: string) => void = () => {}): HTMLElement {
+  const s = stepper('Lenkung', () => STEER[settings.steering], (d) => {
+    const next = pickNext(['neigen', 'wischen', 'tasten'] as const, settings.steering, d);
+    saveSettings({ steering: next }); note(next === 'neigen' ? 'Halte das Handy quer wie ein Lenkrad. Die Mitte wird beim Countdown eingestellt.' : '');
+    if (next === 'neigen') void requestTilt().then((ok) => { if (!ok) { saveSettings({ steering: 'wischen' }); s.refresh(); note('Der Lagesensor ist nicht freigegeben. Erlaube „Bewegung und Ausrichtung“ in den Browser-Einstellungen.'); } });
+  });
+  return s.el;
+}
 export function settingsScreen(app: App, back: () => void): Screen {
   const percent = (v: number) => (v === 0 ? 'Aus' : `${Math.round(v * 100)} %`);
   const volume = (label: string, key: 'music' | 'sfx') => stepper(label, () => percent(settings[key]), (d) => {
     saveSettings({ [key]: Math.min(1, Math.max(0, Math.round((settings[key] + d * 0.1) * 10) / 10)) }); audio.applyVolumes(); if (key === 'sfx') audio.uiOk();
   }).el;
   const Q: Record<Quality, string> = { auto: 'Automatisch', niedrig: 'Niedrig', mittel: 'Mittel', hoch: 'Hoch' };
-  const S: Record<Steering, string> = { tasten: 'Zwei Tasten', wischen: 'Daumen schieben', neigen: 'Gerät neigen' };
   const note = h('p', { class: 'hint', role: 'status' });
-  const steer = stepper('Lenkung', () => S[settings.steering], (d) => {
-    const next = pickNext(['tasten', 'wischen', 'neigen'] as const, settings.steering, d);
-    saveSettings({ steering: next }); note.textContent = '';
-    if (next === 'neigen') void requestTilt().then((ok) => { if (!ok) { saveSettings({ steering: 'tasten' }); steer.refresh(); note.textContent = 'Der Lagesensor ist nicht freigegeben. Erlaube „Bewegung und Ausrichtung“ in den Browser-Einstellungen.'; } });
-  });
+  const SENSE = [0.7, 0.85, 1, 1.2, 1.45], senseAt = () => Math.max(0, SENSE.findIndex((v) => v >= settings.steerSense));
+  const sense = stepper('Empfindlichkeit', () => ['Sehr ruhig', 'Ruhig', 'Normal', 'Direkt', 'Sehr direkt'][senseAt()]!, (d) => saveSettings({ steerSense: SENSE[clamp(senseAt() + d, 0, 4)]! })).el;
   const toggle = (label: string, key: 'autoThrottle' | 'haptics', text: [string, string]) => stepper(label, () => (settings[key] ? text[0] : text[1]), () => { saveSettings({ [key]: !settings[key] }); if (key === 'haptics') vibrate(40); }).el;
   const keys: [string, string, string][] = [
     ['Gas', '↑ oder W', 'RT'], ['Bremse, rückwärts', '↓ oder S', 'LT'], ['Lenken', '← → oder A D', 'Linker Stick'], ['Handbremse, Drift', 'Leertaste', 'A'],
@@ -167,8 +174,8 @@ export function settingsScreen(app: App, back: () => void): Screen {
       stepper('Grafik', () => Q[settings.quality], (d) => { saveSettings({ quality: pickNext(['auto', 'niedrig', 'mittel', 'hoch'] as const, settings.quality, d) }); }).el,
       stepper('Kamera', () => (settings.chase ? 'Hinter dem Auto' : 'Schräg von oben'), () => saveSettings({ chase: !settings.chase })).el,
       canFullscreen() ? button('Vollbild umschalten', () => void toggleFullscreen()) : null),
-    h('div', { class: 'panel set' }, h('h2', {}, 'Touch-Steuerung'), steer.el, toggle('Gas', 'autoThrottle', ['Automatisch', 'Eigene Taste']), toggle('Vibration', 'haptics', ['An', 'Aus']), note,
-      h('p', { class: 'hint' }, 'Links lenken, rechts bremsen, driften, Nitro zünden und Ausrüstung auslösen. Beide Daumen dürfen gleichzeitig drücken.')),
+    h('div', { class: 'panel set' }, h('h2', {}, 'Touch-Steuerung'), steerStepper((t) => { note.textContent = t; }), sense, toggle('Gas', 'autoThrottle', ['Automatisch', 'Eigene Taste']), toggle('Vibration', 'haptics', ['An', 'Aus']), note,
+      h('p', { class: 'hint' }, 'Beim Neigen lenkt das Handy selbst, Bremse und Drift liegen dann links. Beide Daumen dürfen gleichzeitig drücken.')),
     h('div', { class: 'panel set keys-panel' }, h('h2', {}, 'Tasten und Gamepad'), h('table', { class: 'keys' }, h('thead', {}, h('tr', {}, h('th', {}, 'Aktion'), h('th', {}, 'Tastatur'), h('th', {}, 'Gamepad'))),
       h('tbody', {}, ...keys.map(([a, k, g]) => h('tr', {}, h('td', {}, a), h('td', {}, k), h('td', {}, g)))))),
     h('p', { class: 'hint wide' }, h('a', { href: './lizenzen.txt', target: '_blank', rel: 'noopener', 'data-f': 'x' }, 'Lizenzen')),

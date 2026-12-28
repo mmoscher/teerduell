@@ -7,6 +7,10 @@ let failed = false;
 const check = (t, ok, more = '') => { console.log(`${ok ? 'ok ' : 'FEHLER'} ${t} ${more}`); if (!ok) failed = true; };
 try {
   const p = await env.device('Tim', { ua: PIXEL }); await draw(p, false);
+  // Stored before thumb sliding became the default.
+  const old = await env.device('Alt', { ua: PIXEL, w: 667, h: 375, settings: { rev: undefined } }); await draw(old, false); const pick = () => old.locator('.steer-pick .step-value').textContent();
+  check('Daumen schieben ist die Vorgabe', await pick() === 'Daumen schieben', await pick());
+  await old.locator('.steer-pick [aria-label="Lenkung: weniger"]').tap(); await sleep(100); check('Neigen wählbar im Titel', await pick() === 'Handy neigen'); await shot(old, 'titel-lenkung'); await old.close();
   await tap(p, 'Einzelrennen'); await toScreen(p, 'track'); await tap(p, 'Weiter zum Auto'); await toScreen(p, 'car'); await tap(p, 'Rennen starten'); await toScreen(p, 'race');
   const cdp = await p.ctx.newCDPSession(p);
   const touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) });
@@ -46,14 +50,25 @@ try {
 
   // Switching the steering type inside the pause menu
   await p.locator('.hud-btn.pause').tap(); await tap(p, 'Einstellungen'); await toScreen(p, 'settings');
-  await p.locator('[aria-label="Lenkung: mehr"]').tap(); await p.locator('[aria-label="Gas: mehr"]').tap(); await shot(p, 'settings-touch');
+  await p.locator('[aria-label="Lenkung: weniger"]').tap(); await p.locator('[aria-label="Gas: mehr"]').tap(); await shot(p, 'settings-touch');
   await p.locator('.back').tap(); await toScreen(p, 'pause'); await tap(p, 'Weiterfahren'); await toScreen(p, 'race');
   const g = await mid('.t-gas'); await touch('touchStart', [[1, 150, 300]]); await touch('touchMove', [[1, 190, 300]]); await touch('touchStart', [[1, 190, 300], [2, ...g]]);
   check('Daumen schieben + eigene Gastaste', await lit() === 'R' && await p.locator('.t-gas.on').count() === 1, await lit()); await sleep(300); await shot(p, 'touch-wischen');
   await touch('touchEnd', []); check('alles los', await lit() === '' && await p.locator('.t-gas.on').count() === 0);
+  // Steering with the phone itself: gravity events as a phone held sideways sends them (top to the left, leaning back 50 degrees).
+  await p.locator('.hud-btn.pause').tap(); await toScreen(p, 'pause'); await p.locator('[aria-label="Lenkung: weniger"]').tap(); await tap(p, 'Weiterfahren'); await toScreen(p, 'race');
+  const angle = await p.evaluate(() => screen.orientation.angle), turn = async (deg) => { for (let i = 0; i < 12; i++) { await p.evaluate(([d, a]) => dispatchEvent(new DeviceOrientationEvent('deviceorientation', a === 0 ? { alpha: 0, beta: 10, gamma: d } : { alpha: 0, beta: a === 90 ? d : -d, gamma: -50 })), [deg, angle]); await sleep(16); } await sleep(120); };
+  const right = async () => { const c = await me(); return c.steer; };
+  await turn(0); check('Handy gerade: geradeaus', Math.abs(await right()) < 0.05, String(await right()));
+  await turn(25); check('Handy nach rechts gedreht', await right() < -0.1 && await lit() === 'R', String(await right())); await shot(p, 'touch-neigen');
+  await turn(-25); check('Handy nach links gedreht', await right() > 0.1 && await lit() === 'L', String(await right()));
+  await touch('touchStart', [[1, ...await mid('.t-brake')]]); check('Bremse links beim Neigen', (await lit()).includes('brake')); await touch('touchEnd', []); await turn(0);
   await p.setViewportSize({ width: 390, height: 844 }); await sleep(500); await shot(p, 'hochkant-rennen');
   check('Drehhinweis im Rennen', await p.locator('.rotate.show').count() === 1); const th = (await state(p)).time; await sleep(400); check('Rennen wartet hochkant', (await state(p)).time === th);
   await p.setViewportSize({ width: 844, height: 390 }); await sleep(500); check('Hinweis weg im Querformat', await p.locator('.rotate.show').count() === 0);
+  // No sensor at all: the thumb takes over.
+  await p.locator('.hud-btn.pause').tap(); await toScreen(p, 'pause'); await tap(p, 'Weiterfahren'); await toScreen(p, 'race');
+  await until(p, () => /Lagesensor/.test(document.querySelector('.hud-toast').textContent), null, 15000); check('Ohne Sensor übernimmt der Daumen', await p.locator('.t-hand').count() === 0);
 } catch (e) { failed = true; console.error(e); }
 if (env.problems.length) { failed = true; console.log('PROBLEME', [...new Set(env.problems)].join('\n')); }
 await env.close();

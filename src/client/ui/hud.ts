@@ -1,8 +1,10 @@
-import { TICK_RATE, type CarState, type RaceState } from '../../shared/types';
+import { GEAR } from '../../shared/content/garage';
+import { GEAR_SLOTS, TICK_RATE, type CarState, type ItemKind, type RaceState } from '../../shared/types';
 import { formatTime, ranking, type Pose } from '../logic';
 import { hex, h } from './dom';
-import type { GearPanel } from './gear';
+import { SLOT_NAMES, type GearPanel } from './gear';
 import { lettering } from './glyphs';
+import { icon } from './icons';
 import { Minimap } from './minimap';
 
 export interface HudInfo { best: number | null; rpm: number; wrongWay: boolean; nitroOn: boolean; ghost: Pose | null }
@@ -28,9 +30,11 @@ export class Hud {
   private readonly wreckBy = h('p'); private readonly wreckLeft = h('div', { class: 'hud-wreck-left' });
   private readonly flash = h('div', { class: 'hud-flash' });
   private readonly effects = h('div', { class: 'hud-effects' });
+  private readonly outfit = h('div', { class: 'hud-outfit', hidden: true });
+  private readonly find = h('div', { class: 'hud-find' });
   private readonly map: Minimap;
   private readonly seen = new Map<string, string>();
-  private toastUntil = 0; private clock = 0; private frame = 0;
+  private toastUntil = 0; private findUntil = 0; private clock = 0; private frame = 0;
 
   constructor(trackId: string, private readonly solo: boolean, small: boolean, private readonly gear: GearPanel | null = null) {
     this.wreck.append(lettering('Zerstört', { edge: '#12141a', fill: '#ff8a1f' }), h('div', { class: 'hud-wreck-row' }, this.wreckBy, this.wreckLeft));
@@ -41,7 +45,7 @@ export class Hud {
       h('div', { class: 'hud-tr' }, this.corner, this.map.canvas),
       solo ? null : this.order,
       h('div', { class: 'hud-dash' }, this.nitroBar, h('div', { class: 'hud-gauge' }, this.speed, h('small', {}, 'km/h'), h('div', { class: 'rpm' }, this.rpm)), this.damageBar),
-      this.flash, gear?.bar, this.effects, this.centre, this.wreck, this.toast, this.banner);
+      this.flash, gear?.bar, this.effects, this.centre, this.outfit, this.find, this.wreck, this.toast, this.banner);
   }
 
   private once(key: string, value: string | number | boolean, apply: () => void): void {
@@ -66,6 +70,11 @@ export class Hud {
     }
     if (me && this.gear) {
       this.gear.update(me, s.tick);
+      const intro = s.time < 1.5;
+      this.once('outfit', intro, () => {
+        this.outfit.hidden = !intro;
+        if (intro) this.outfit.replaceChildren(...GEAR_SLOTS.flatMap((k) => { const g = me.loadout.gear[k]; return g ? [h('div', {}, h('small', {}, SLOT_NAMES[k]), icon(g.kind), h('b', {}, GEAR[g.kind].name), h('span', {}, `${me.ammo[k]} ×`))] : []; }));
+      });
       const wrecked = me.destroyedUntil > s.tick;
       this.once('wreck', wrecked ? `${me.destroyedUntil}/${me.lastHitBy}` : '', () => {
         this.wreck.hidden = !wrecked; this.toast.classList.toggle('mute', wrecked);
@@ -87,9 +96,15 @@ export class Hud {
       this.centre.className = `hud-centre ${n.length > 4 ? 'wrong' : 'count'}`;
     });
     if (this.toastUntil && this.clock > this.toastUntil) { this.toastUntil = 0; this.toast.classList.remove('show'); }
+    if (this.findUntil && this.clock > this.findUntil) { this.findUntil = 0; this.find.classList.remove('show'); }
     if (this.frame++ % 3 === 0) this.map.draw(s.cars, me?.id ?? -1, o.ghost);
   }
   message(text: string, seconds = 2.4): void { this.toast.textContent = text; this.toast.classList.add('show'); this.toastUntil = this.clock + seconds; }
+  /** Big card for what a crate has brought. */
+  found(kind: ItemKind): void {
+    this.find.replaceChildren(icon(kind), h('div', {}, h('small', {}, 'Neu aus der Kiste'), h('b', {}, GEAR[kind].name)));
+    this.find.classList.remove('show'); void this.find.offsetWidth; this.find.classList.add('show'); this.findUntil = this.clock + 2;
+  }
   /** Red edge of the screen when the own car is hit. */
   hurt(strength: number): void {
     this.flash.style.setProperty('--hurt', String(Math.min(1, 0.25 + strength * 1.6)));

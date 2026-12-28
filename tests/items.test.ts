@@ -76,11 +76,11 @@ describe('crates', () => {
   it('give an item and ammo for the emptiest slot, then come back', () => {
     const s = scene(1), c = s.cars[0]!, p = boxPositions(G)[1]!, l = G.locate(p.x, p.y, p.h);
     s.boxes.forEach((b) => { b.readyAt = 0; });
-    c.ammo = { front: 60, rear: 0, special: 1 };
+    c.ammo = { front: GEAR.bolts.ammo[0], rear: 0, special: 1 };
     put(c, l.t - 10 / G.length, l.offset, 25);
     run(s, 25);
     expect(c.item).not.toBeNull();
-    expect(c.ammo).toEqual({ front: 60, rear: 1, special: 1 });
+    expect(c.ammo).toEqual({ front: GEAR.bolts.ammo[0], rear: 1, special: 1 });
     const taken = s.boxes.filter((b) => b.readyAt > s.tick);
     expect(taken).toHaveLength(1);
     expect(taken[0]!.readyAt - s.tick).toBeGreaterThan(BOX_RESPAWN - 30);
@@ -102,6 +102,7 @@ describe('crates', () => {
     expect(share(8, ['rope', 'radar', 'tyre'])).toBeGreaterThan(share(1, ['rope', 'radar', 'tyre']) + 0.4);
     expect(share(1, ['tar', 'horn', 'service'])).toBeGreaterThan(share(8, ['tar', 'horn', 'service']) + 0.3);
     expect(share(5, [...ITEM_KINDS])).toBe(1);
+    for (let i = 0; i < 200; i++) expect(['cone', 'tar', 'horn']).not.toContain(drawItem(1 + i % 8, 8, i / 200, ['cone', 'tar', 'horn']));
   });
 });
 
@@ -118,7 +119,7 @@ describe('gear', () => {
     expect(hits).toBe(1);
     expect(victim.damage).toBe(0);
     expect(speed(user)).toBeGreaterThan(speed(victim) + 5);
-    expect([user.hits, user.ammo.rear, user.slowUntil]).toEqual([1, 2, 0]);
+    expect([user.hits, user.ammo.rear, user.slowUntil]).toEqual([1, GEAR.tar.ammo[0] - 1, 0]);
   });
 
   it('a cone spins for a second and hurts, a spinning car is immune against the next spin', () => {
@@ -458,7 +459,7 @@ describe('loadouts', () => {
     const on = run5(true), off = run5(false);
     expect(speed(on.cars[0]!)).toBeGreaterThan(speed(on.cars[1]!) + 3);
     expect(speed(off.cars[0]!)).toBeCloseTo(speed(off.cars[1]!), 5);
-    expect(off.cars[0]!.loadout).toEqual(defaultLoadout());
+    expect(off.cars[0]!.loadout).toEqual(defaultLoadout(off.cars[0]!.specId));
   });
 
   it('of bots follow the people and the track', () => {

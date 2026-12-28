@@ -13,7 +13,7 @@ import { OnlineFlow } from './online';
 import { CarPreview } from './render/preview';
 import { RaceView } from './render/raceView';
 import { currentTier, isTouchDevice, Stage } from './render/stage';
-import { carScreen, chosenCar, cupTable, frame, resultTable, settingsScreen, titleScreen, trackScreen, type Screen } from './screens';
+import { carScreen, chosenCar, cupTable, frame, resultTable, settingsScreen, steerStepper, titleScreen, trackScreen, type Screen } from './screens';
 import { recordTimes, recordTrophy, saveGhost, saveSettings, settings } from './store';
 import { button, h } from './ui/dom';
 import { focusFirst, navigate } from './ui/nav';
@@ -59,6 +59,9 @@ export class App {
     this.input.onCamera = () => this.game?.camera();
     this.input.onFocusLost = () => { this.game?.touch?.release(); if (this.game && !this.flow.racing) this.pause(); };
     document.addEventListener('visibilitychange', () => audio.setSuspended(document.hidden));
+    // iOS forgets the permission for the sensor with every reload and grants it only inside a tap.
+    let asked = false;
+    window.addEventListener('click', () => { if (!asked && this.touch && settings.steering === 'neigen') { asked = true; void requestTilt(); } });
     // iOS unlocks sound only inside a finished touch or click.
     for (const t of ['pointerdown', 'pointerup', 'touchend', 'keydown', 'click']) window.addEventListener(t, () => audio.unlock(), { passive: true });
     window.addEventListener('pointerdown', (e) => {
@@ -101,7 +104,6 @@ export class App {
   /** Starts a race from any source and shows it. */
   run(trackId: string, source: RaceSource, o: { solo?: boolean; net?: NetClient; onEnd(s: RaceState, g: GhostLap | null): void }): void {
     this.endRace(); this.stopMenu();
-    if (settings.steering === 'neigen' && this.touch) void requestTilt();
     keepAwake(true); lockLandscape(true);
     const net = o.net;
     this.game = new Game(this.stage, this.input, {
@@ -125,11 +127,12 @@ export class App {
   }
   private pauseScreen(): Screen {
     const online = this.flow.racing;
-    const resume = () => { if (!this.game) return; this.game.paused = false; this.go(null); };
+    const resume = () => { if (!this.game) return; this.game.paused = false; this.game.refreshTouch(); this.go(null); };
     return { ...frame('pause', 'Pause', resume, [
       h('div', { class: 'menu' }, online ? h('p', { class: 'hint' }, 'Das Rennen läuft für alle weiter.') : null,
         button('Weiterfahren', resume, { class: 'big accent', first: true }),
         online ? null : button('Neu starten', () => this.restart(), { class: 'big' }),
+        this.touch ? steerStepper() : null,
         button('Einstellungen', () => this.go(settingsScreen(this, () => this.go(this.pauseScreen()))), { class: 'big' }),
         button('Hilfe', () => this.go(helpScreen(() => this.go(this.pauseScreen()))), { class: 'big' }),
         online ? button(this.flow.isHost ? 'Raum für alle schließen' : 'Raum verlassen', () => this.flow.leave(), { class: 'big' }) : button('Rennen verlassen', () => this.title(), { class: 'big' })),

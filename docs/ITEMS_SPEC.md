@@ -12,7 +12,7 @@ Everything is our own design in a road-works theme. Do not reproduce another gam
 - `tuning: false`: stock parts and default gear for all. `items: false`: no crates and no gear. Time trial: both off.
 
 ## Damage and wrecks
-- Damage of a hit = weapon base x level factor x hit quality (direct 1.0 to graze 0.4), reduced by the target's body part and mass. Light: bolts 0.015. Medium: cone 0.18, plate 0.22. Heavy: tyre 0.35. The others deal none. One tuning table.
+- Damage of a hit = weapon base x level factor x hit quality (direct 1.0 to graze 0.4), reduced by the target's body part and mass. Light: bolts 0.06. Medium: cone 0.26, plate 0.28. Heavy: tyre 0.45. The others deal none. One tuning table.
 - Collisions add damage by impact speed, but do not lift it above 0.9 unless somebody hit that car within the last 5 s.
 - At 1.0 the car is destroyed: event `destroyed`, wreck for 2 s without input, collisions or targeting. It returns exactly where it was shot, heading along the track, repaired, standing, protected for 2.5 s or until it fires. If that point is off the road, in the air or on the wrong bridge level: nearest road point at the correct height; never inside another car. Lap, progress, checkpoint, ammo and crate item stay. `lastHitBy` within 5 s gets the wreck.
 - `hits`: one per hit; bolts count one per five.
@@ -31,3 +31,9 @@ Everything is our own design in a road-works theme. Do not reproduce another gam
 - Damage stages: from 0.3 dents, from 0.6 smoke, from 0.85 flames, 1.0 cartoonish explosion and wreck, then a respawn effect and blinking protection. No people, no blood. Feedback scaled by `ItemEvent.damage`: sparks, shake (off for prefers-reduced-motion), haptics, sound. "Zerstört von NAME" with countdown; "NAME zerstört" for the shooter. Results list hits, wrecks and money.
 - Toggles "Items und Ausrüstung" and "Tuning" in single race, cup and lobby (host sets, guests see). Help screen explaining gear, crates, parts and money.
 - When the host is gone: stop retrying, "Der Gastgeber ist nicht mehr da."
+
+## Changes after the first evening of play
+- Scarce ammunition (bolts 20/26/32 instead of 60/80/110) with stronger hits; a crate never draws what the car carries anyway.
+- Every car has its own factory gear (`defaultLoadout(specId)`); bolts, cone, tar, plate, spring and horn are free. Old garages are converted once, purchases of now free gear are refunded.
+- Buttons carry the weapon's short name; overview during the countdown, card for every crate find.
+- Phone steering: tilt (gravity, centred during the countdown, brake and drift on the left), sliding thumb (default) or two buttons; sensitivity in the settings. Full deflection equals what the tyres allow at the present speed (`steerShare`).

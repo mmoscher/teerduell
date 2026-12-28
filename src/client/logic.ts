@@ -1,5 +1,5 @@
 /** Pure helpers without DOM or WebGL, so they can be unit-tested. */
-import type { CarState, RaceState } from '../shared/types';
+import type { CarSpec, CarState, RaceState } from '../shared/types';
 
 export const CUP_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
@@ -114,6 +114,16 @@ export class Press {
   }
 }
 /** Remembers how long a cooldown was when it began, so its ring can run from full to empty. */
+/** Fine around the middle, full at the end. */
+export const steerCurve = (v: number, dead: number): number => { const k = clamp((Math.abs(v) - dead) / (1 - dead), 0, 1); return Math.sign(v) * (0.6 * k + 0.4 * k ** 3); };
+/** How far the held phone is turned like a steering wheel, degrees; right is positive. Uses gravity only, so it works lying flat as well as upright. */
+export function wheelAngle(beta: number, gamma: number, screenAngle: number): number {
+  const b = beta * Math.PI / 180, c = gamma * Math.PI / 180, a = screenAngle * Math.PI / 180;
+  return Math.asin(clamp(Math.cos(b) * Math.sin(c) * Math.cos(a) + Math.sin(b) * Math.sin(a), -1, 1)) * 180 / Math.PI;
+}
+/** At speed the tyres allow only part of the steering rate. Full deflection of a thumb or phone means that part, so none of the way is dead. */
+export const steerShare = (spec: CarSpec, speed: number, drift: boolean): number => clamp((drift ? 1.9 : 1.12) * 1.2 * (16 + 16 * spec.grip) / Math.max(1, speed) / (spec.handling * (drift ? 1.25 : 1)), 0.2, 1);
+
 export class CooldownRing {
   private until = 0; private span = 1;
   /** 0 = ready, 1 = just used. */

@@ -12,7 +12,7 @@ const sec = (s: number): number => Math.round(s * TICK_RATE);
 /** Everything worth tuning. Arrays are per gear level; crate items count as level 1. */
 export const TUNING = {
   /** damage of a direct hit; everything that is missing deals none */
-  damage: { bolts: 0.015, cone: 0.18, plate: 0.22, tyre: 0.35 } as Partial<Record<ItemKind, number>>,
+  damage: { bolts: 0.06, cone: 0.26, plate: 0.28, tyre: 0.45 } as Partial<Record<ItemKind, number>>,
   level: [1, 1.2, 1.4],
   /** worst quality of a hit; a direct one counts 1 */
   graze: 0.4,
@@ -90,9 +90,10 @@ const DRAW: Record<ItemKind, readonly [number, number]> = {
   tar: [4, 1], horn: [4, 1], service: [4, 1.5], plate: [4, 1.5], spring: [2, 2], jammer: [1.5, 1.5], cone: [2, 3.5], bolts: [1, 2],
   tyre: [0.3, 4.5], rope: [0, 3.5], radar: [0, 3],
 };
-export function drawItem(place: number, cars: number, roll: number): ItemKind {
+/** `skip` lists what the car carries anyway, so a crate always brings something else. */
+export function drawItem(place: number, cars: number, roll: number, skip: readonly (ItemKind | undefined)[] = []): ItemKind {
   const back = cars > 1 ? (place - 1) / (cars - 1) : 0;
-  const weight = (k: ItemKind): number => DRAW[k][0] * (1 - back) + DRAW[k][1] * back;
+  const weight = (k: ItemKind): number => skip.includes(k) ? 0 : DRAW[k][0] * (1 - back) + DRAW[k][1] * back;
   let left = roll * ITEM_KINDS.reduce((sum, k) => sum + weight(k), 0);
   for (const k of ITEM_KINDS) { left -= weight(k); if (left < 0) return k; }
   return 'tar';
@@ -118,7 +119,7 @@ function openBoxes(s: ItemState, g: TrackGeometry): void {
         c.ammo[slot] = Math.min(full, c.ammo[slot] + Math.ceil(full * 0.3));
         got = gear.kind;
       }
-      if (c.item === null) got = c.item = drawItem(c.place, s.cars.length, hash01(s.seed, s.tick, c.id));
+      if (c.item === null) got = c.item = drawItem(c.place, s.cars.length, hash01(s.seed, s.tick, c.id), GEAR_SLOTS.map((k) => c.loadout.gear[k]?.kind));
       emit(s, 'pickup', got ?? c.item, c.id, null, 0, p.x, p.y, p.h);
       return;
     }

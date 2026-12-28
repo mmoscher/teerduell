@@ -13,29 +13,25 @@ const shop = async () => {
   await tap(p, 'Garage'); await toScreen(p, 'garage'); check('Startguthaben', await p.locator('.purse').innerText() === '600', await p.locator('.purse').innerText());
   await row(p, 'Motor').locator('.g-pick').tap(); check('Vorschau zeigt den Gewinn', /\+\d/.test(await p.locator('.g-bars').innerText()));
   await row(p, 'Fahrwerk').locator('.g-buy').tap(); let g = await stored(p); check('Teil gekauft', g.cars.feldhase.parts.chassis === 1 && g.money < 600, `${g.money}`);
-  await tap(p, 'Front', true); await row(p, 'Leitkegel').locator('.g-buy').tap({ force: true }); check('zu teuer kauft nichts', (await stored(p)).money === g.money, await p.locator('.g-status').innerText()); await shot(p, 'garage-zu-teuer');
+  await tap(p, 'Front', true); await row(p, 'Reserverad').locator('.g-buy').tap({ force: true }); check('zu teuer kauft nichts', (await stored(p)).money === g.money, await p.locator('.g-status').innerText()); await shot(p, 'garage-zu-teuer');
   await p.evaluate(() => { const g = JSON.parse(localStorage.getItem('teerduell.garage')); g.money = 5000; localStorage.setItem('teerduell.garage', JSON.stringify(g)); }); await p.reload(); await until(p, () => window.__teerduell?.screen()); await draw(p, false);
-  await tap(p, 'Garage'); await tap(p, 'Front', true); await row(p, 'Leitkegel').locator('.g-buy').tap(); check('neues Gerät ist gleich montiert', await row(p, 'Leitkegel').locator('.g-mount.on').count() === 1);
-  await row(p, 'Leitkegel').locator('.g-buy').tap(); await row(p, 'Schraubenschleuder').locator('.g-mount').tap(); check('umgesteckt', await row(p, 'Leitkegel').locator('.g-mount.on').count() === 0); await row(p, 'Leitkegel').locator('.g-mount').tap();
+  await tap(p, 'Garage'); await tap(p, 'Front', true); await row(p, 'Reserverad').locator('.g-buy').tap(); check('neues Gerät ist gleich montiert', await row(p, 'Reserverad').locator('.g-mount.on').count() === 1);
+  await row(p, 'Reserverad').locator('.g-buy').tap(); await row(p, 'Schraubenschleuder').locator('.g-mount').tap(); check('umgesteckt', await row(p, 'Reserverad').locator('.g-mount.on').count() === 0); await row(p, 'Reserverad').locator('.g-mount').tap();
   await tap(p, 'Lack', true); await p.locator('.swatch').nth(3).tap(); const before = await stored(p);
   await p.reload(); await until(p, () => window.__teerduell?.screen()); await draw(p, false); g = await stored(p);
-  check('nach dem Neuladen alles da', JSON.stringify(g) === JSON.stringify(before) && g.gear.cone === 2 && g.cars.feldhase.gear.front === 'cone' && g.cars.feldhase.color >= 0);
-  await tap(p, 'Garage'); await tap(p, 'Front', true); check('Montiert steht noch da', await row(p, 'Leitkegel').locator('.g-mount.on').count() === 1);
+  check('nach dem Neuladen alles da', JSON.stringify(g) === JSON.stringify(before) && g.gear.tyre === 2 && g.cars.feldhase.gear.front === 'tyre' && g.cars.feldhase.color >= 0);
+  await tap(p, 'Garage'); await tap(p, 'Front', true); check('Montiert steht noch da', await row(p, 'Reserverad').locator('.g-mount.on').count() === 1);
   await p.locator('.back').tap(); await tap(p, 'Einzelrennen'); await tap(p, 'Weiter zum Auto'); await tap(p, 'Rennen starten'); await toScreen(p, 'race');
-  const c = await me(p); check('Gekauftes ist im Rennen', c.ammo.front === 5, JSON.stringify(c.ammo));
+  const c = await me(p); check('Gekauftes ist im Rennen', c.ammo.front === 2, JSON.stringify(c.ammo));
 };
 
-const fight = async () => {
-  const p = await env.device('Kampf', { w: 667, h: 375, ua: PIXEL }); await draw(p, false);
-  await tap(p, 'Einzelrennen'); await tap(p, 'Weiter zum Auto'); await tap(p, 'Rennen starten'); await toScreen(p, 'race');
-  const cdp = await p.ctx.newCDPSession(p), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) });
-  const box = (s) => p.locator(s).boundingBox(), mid = async (s) => { const b = await box(s); return [b.x + b.width / 2, b.y + b.height / 2]; };
+const apart = async (p, name, own) => {
   // Every pair of buttons and panels in the race must stay apart, on the smallest phone too.
   for (const [w, h] of [[667, 375], [844, 390], [568, 320]]) {
     await p.setViewportSize({ width: w, height: h }); await sleep(250);
-    const bad = await p.evaluate(() => {
-      const sel = ['.t-left', '.t-right', '.t-brake', '.t-drift', '.t-nitro', '.t-front', '.t-rear', '.t-special', '.t-item', '.hud-btn.pause', '.hud-btn:not(.pause)', '.hud-dash'], out = [];
-      const all = sel.map((s) => [s, document.querySelector(s)?.getBoundingClientRect(), s.startsWith('.t-')]);
+    const bad = await p.evaluate((own) => {
+      const sel = [...own, '.t-brake', '.t-drift', '.t-nitro', '.t-front', '.t-rear', '.t-special', '.t-item', '.hud-btn.pause', '.hud-btn:not(.pause)', '.hud-dash'], out = [];
+      const all = sel.map((s) => [s, document.querySelector(s)?.getBoundingClientRect(), s.startsWith('.t-') && s !== '.t-steer.tilt']);
       for (const [s, r] of all) if (!r?.width) out.push(`fehlt ${s}`); else if (r.right > innerWidth || r.bottom > innerHeight || r.top < 0) out.push(`draußen ${s}`);
       for (const [i, [a, r, ra]] of all.entries()) for (const [b, q, rb] of all.slice(i + 1)) {
         if (!r?.width || !q?.width) continue;
@@ -43,10 +39,30 @@ const fight = async () => {
         if (near) out.push(`${a} auf ${b}`);
       }
       return out;
-    });
-    check(`Tasten frei bei ${w}x${h}`, bad.length === 0, bad.join(', ')); await shot(p, `items-tasten-${w}`);
+    }, own);
+    check(`Tasten frei bei ${w}x${h}, ${name}`, bad.length === 0, bad.join(', ')); await shot(p, `items-${name}-${w}`);
   }
+};
+
+const tilted = async () => {
+  for (const autoThrottle of [true, false]) {
+    const p = await env.device('Neigen', { w: 667, h: 375, settings: { steering: 'neigen', autoThrottle } }); await draw(p, false);
+    // Something has to come from the sensor, or the thumb takes over.
+    await p.evaluate(() => setInterval(() => dispatchEvent(new DeviceOrientationEvent('deviceorientation', { alpha: 0, beta: 0, gamma: 0 })), 100));
+    await tap(p, 'Einzelrennen'); await tap(p, 'Weiter zum Auto'); await tap(p, 'Rennen starten'); await toScreen(p, 'race');
+    await apart(p, autoThrottle ? 'neigen' : 'neigen-gas', ['.t-steer.tilt', ...(autoThrottle ? [] : ['.t-gas'])]); await p.close();
+  }
+};
+
+const fight = async () => {
+  const p = await env.device('Kampf', { w: 667, h: 375, ua: PIXEL, settings: { specId: 'morgenrot' } }); await draw(p, false);
+  await tap(p, 'Einzelrennen'); await tap(p, 'Weiter zum Auto'); await tap(p, 'Rennen starten'); await toScreen(p, 'race');
+  const cdp = await p.ctx.newCDPSession(p), touch = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([id, x, y]) => ({ id, x, y })) });
+  const box = (s) => p.locator(s).boundingBox(), mid = async (s) => { const b = await box(s); return [b.x + b.width / 2, b.y + b.height / 2]; };
+  await apart(p, 'tasten', ['.t-left', '.t-right']);
   await p.setViewportSize({ width: 667, height: 375 }); await sleep(250);
+  const names = await p.locator('.t-fire .g-name').allInnerTexts(); check('Tasten nennen die Waffen', names.join() === 'Schrauben,Teer,Hupe,Item', names.join());
+  check('Übersicht vor dem Start', /Schraubenschleuder[\s\S]*Teerklecks[\s\S]*Presslufthupe/.test(await p.locator('.hud-outfit').innerText()));
   const L = await mid('.t-left'), F = await mid('.t-front'), K = await mid('.t-rear'), S = await mid('.t-special'), I = await mid('.t-item');
   await until(p, () => window.__teerduell.state().time > 3.3, null, 40_000);
   // Keep the opponents out of it, so that only our own actions count.
@@ -56,7 +72,7 @@ const fight = async () => {
   await touch('touchEnd', [[2, ...F]]); await sleep(200); const c = await me(p); await sleep(400); check('Loslassen beendet das Feuer', (await me(p)).ammo.front === c.ammo.front && await p.locator('.t-steer.l').count() === 1);
   await touch('touchStart', [[1, ...L], [3, ...K]]); await touch('touchEnd', [[3, ...K]]); await until(p, (n) => window.__teerduell.state().cars.find((k) => !k.isBot).ammo.rear < n, c.ammo.rear, 3000); check('Heck mit kurzem Tipp', true); check('Abklingring läuft', (await p.locator('.t-rear.cool').count()) === 1);
   await touch('touchStart', [[1, ...L], [4, ...S]]); await touch('touchEnd', []); await until(p, (n) => window.__teerduell.state().cars.find((k) => !k.isBot).ammo.special < n, c.ammo.special, 3000); check('Spezial', true);
-  await p.evaluate(() => { window.__teerduell.state().cars.find((k) => !k.isBot).item = 'service'; }); await until(p, () => !document.querySelector('.t-item').matches('.none'), null, 3000); await shot(p, 'items-kiste');
+  await p.evaluate(() => { window.__teerduell.state().cars.find((k) => !k.isBot).item = 'service'; }); await until(p, () => !document.querySelector('.t-item').matches('.none'), null, 3000); check('Karte zeigt den Fund', /Pannendienst/.test(await p.locator('.hud-find.show').innerText())); await sleep(200); await shot(p, 'items-kiste');
   await touch('touchStart', [[5, ...I]]); await touch('touchEnd', []); await until(p, () => window.__teerduell.state().cars.find((k) => !k.isBot).item === null, null, 3000); check('Item aus der Kiste', true);
   // Wreck: somebody else had the last hit.
   const was = await p.evaluate(() => { const s = window.__teerduell.state(), c = s.cars.find((k) => !k.isBot), o = s.cars.find((k) => k.isBot); c.shieldUntil = 0; c.lastHitBy = o.id; c.lastHitAt = s.tick; c.damage = 1; return { x: c.x, y: c.y, name: o.name }; });
@@ -69,7 +85,7 @@ const fight = async () => {
 };
 
 const off = async () => {
-  const p = await env.device('Ohne', { w: 1280, h: 720, touch: false, settings: { items: false } }); await draw(p, false); const click = (t) => p.locator('button:visible', { hasText: t }).first().click();
+  const p = await env.device('Ohne', { w: 1280, h: 720, touch: false, settings: { items: false, specId: 'morgenrot' } }); await draw(p, false); const click = (t) => p.locator('button:visible', { hasText: t }).first().click();
   await click('Einzelrennen'); await click('Weiter zum Auto'); await click('Rennen starten'); await toScreen(p, 'race');
   check('ohne Items keine Geräte im Bild', await p.locator('.g-tile:visible').count() === 0); await p.keyboard.press('Escape'); await toScreen(p, 'pause'); await click('Rennen verlassen'); await toScreen(p, 'title');
   await click('Einzelrennen'); await p.locator('[aria-label="Items und Ausrüstung: mehr"]').click(); await click('Weiter zum Auto'); await click('Rennen starten'); await toScreen(p, 'race');
@@ -77,6 +93,6 @@ const off = async () => {
   const a = await me(p); await p.keyboard.down('ArrowUp'); await p.keyboard.down('j'); await sleep(500); await p.keyboard.up('j'); await p.keyboard.press('k'); await p.keyboard.press('l'); await sleep(400); const b = await me(p);
   check('Tasten J K L', b.ammo.front < a.ammo.front && b.ammo.rear < a.ammo.rear && b.ammo.special < a.ammo.special, `${JSON.stringify(a.ammo)} ${JSON.stringify(b.ammo)}`); await shot(p, 'items-desktop');
 };
-await Promise.all([guard('Garage', shop), guard('Rennen', fight), guard('Computer', off)]);
+await Promise.all([guard('Garage', shop), guard('Rennen', fight), guard('Neigen', tilted), guard('Computer', off)]);
 if (env.problems.length) { failed = true; console.log('PROBLEME', [...new Set(env.problems)].join('\n')); }
 await env.close(); process.exit(failed ? 1 : 0);

@@ -46,7 +46,8 @@ export async function setup() {
   /** Opens the game on a fresh device. */
   const device = async (label, { w = 844, h = 390, touch = true, ua = IPHONE, extra = '', q = query, settings = {}, dpr = 1, go = true } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: touch, isMobile: touch, deviceScaleFactor: dpr, ...(touch ? { userAgent: ua } : {}), locale: 'de-DE' });
-    await ctx.addInitScript((s) => { if (!localStorage.getItem('teerduell.settings')) localStorage.setItem('teerduell.settings', JSON.stringify(s)); }, { quality: 'niedrig', name: label, ...settings });
+    await ctx.grantPermissions(['accelerometer', 'gyroscope', 'magnetometer']); // tilt steering
+    await ctx.addInitScript((s) => { if (!localStorage.getItem('teerduell.settings')) localStorage.setItem('teerduell.settings', JSON.stringify(s)); }, { quality: 'niedrig', name: label, steering: 'tasten', rev: 2, ...settings });
     // Software WebGL is slow. Tests may skip the drawing (not the game) and switch it on for screenshots.
     await ctx.addInitScript(() => {
       for (const k of ['drawElements', 'drawArrays', 'drawElementsInstanced', 'drawArraysInstanced']) {
@@ -81,7 +82,7 @@ export const tap = async (p, text, exact = false) => {
   const l = p.locator('button:visible', { hasText: exact ? new RegExp(`^\\s*${text}\\s*$`) : text }).first();
   await l.tap({ timeout: 10_000 });
 };
-export const state = (p) => p.evaluate(() => { const s = window.__teerduell.state(); return s && { time: s.time, phase: s.phase, laps: s.laps, cars: s.cars.map((c) => ({ id: c.id, name: c.name, x: c.x, y: c.y, vx: c.vx, vy: c.vy, heading: c.heading, progress: c.progress, lap: c.lap, place: c.place, finishTime: c.finishTime, isBot: c.isBot, nitro: c.nitro, nitroOn: c.nitroOn, damage: c.damage, destroyedUntil: c.destroyedUntil, ammo: { ...c.ammo }, item: c.item, hits: c.hits, wrecks: c.wrecks })) }; });
+export const state = (p) => p.evaluate(() => { const s = window.__teerduell.state(); return s && { time: s.time, phase: s.phase, laps: s.laps, cars: s.cars.map((c) => ({ id: c.id, name: c.name, x: c.x, y: c.y, vx: c.vx, vy: c.vy, heading: c.heading, progress: c.progress, lap: c.lap, place: c.place, finishTime: c.finishTime, isBot: c.isBot, nitro: c.nitro, nitroOn: c.nitroOn, damage: c.damage, destroyedUntil: c.destroyedUntil, ammo: { ...c.ammo }, item: c.item, steer: c.steer, hits: c.hits, wrecks: c.wrecks })) }; });
 export const draw = (p, on) => p.evaluate((v) => { window.__nodraw = !v; }, on);
 export const shot = async (p, name) => {
   const was = await p.evaluate(() => { const w = !!window.__nodraw; window.__nodraw = false; return w; });

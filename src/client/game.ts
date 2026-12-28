@@ -1,12 +1,12 @@
 /** Runs one race: simulation source, view, HUD, sound and controls. */
 import { getCar } from '../shared/content';
-import { GEAR } from '../shared/content/garage';
+import { GEAR, tunedSpec } from '../shared/content/garage';
 import { createRace, stepRace, type SimCar } from '../shared/sim/race';
 import { getGeometry } from '../shared/sim/track';
 import { DT, GEAR_SLOTS, NO_INPUT, type CarInput, type CarState, type RaceSetup, type RaceState } from '../shared/types';
 import { audio } from './audio';
 import type { InputManager } from './input';
-import { clamp, engineState, GHOST_RATE, ghostPose, hashString, lerpPose, poseOf, WrongWayDetector, type GhostLap, type Pose } from './logic';
+import { clamp, engineState, steerShare, GHOST_RATE, ghostPose, hashString, lerpPose, poseOf, WrongWayDetector, type GhostLap, type Pose } from './logic';
 import type { NetClient, NetRace } from './net/client';
 import { RaceView } from './render/raceView';
 import type { Stage } from './render/stage';
@@ -87,7 +87,7 @@ export class Game {
   private readonly ghost: GhostLap | null;
   /** Only in races with items. */
   private readonly gear: GearPanel | null;
-  private readonly seen = new Set<number>(); private lastPressed = 0;
+  private readonly seen = new Set<number>(); private lastPressed = 0; private held: CarState['item'] = null;
   private frames: number[] = []; private recordLap = 0; private bestRun: GhostLap | null = null;
 
   constructor(private readonly stage: Stage, private readonly input: InputManager, private readonly o: GameOptions, touch: boolean) {
@@ -128,7 +128,12 @@ export class Game {
     const { source, net, solo, trackId } = this.o;
     const running = !this.ended && (net ? !net.paused : !this.paused);
     let input = this.paused ? NO_INPUT : this.input.drive(dt);
-    if (this.touch && !this.paused) input = this.touch.apply(input, dt);
+    if (this.touch && !this.paused) {
+      const c = this.o.source.view.cars.find((k) => k.id === this.o.source.meId), v = c ? Math.hypot(c.vx, c.vy) : 0;
+      if (this.o.source.view.phase === 'countdown') this.touch.centre(dt);
+      input = this.touch.apply(input, dt, (drift) => (c ? steerShare(tunedSpec(getCar(c.specId), c.loadout.parts), v, drift) : 1));
+      if (this.touch.sensorMissing) { this.refreshTouch(); this.hud.message('Kein Lagesensor: Lenke mit dem linken Daumen', 4); }
+    }
     if (this.over >= 0) input = NO_INPUT;
     if (running) { source.update(dt, input); this.dryFire(input); }
     const s = source.view, me = s.cars.find((c) => c.id === source.meId) as SimCar | undefined;
@@ -215,6 +220,7 @@ export class Game {
   /** Sound, vibration, texts and effects for everything gear and crates cause. Each event counts once. */
   private itemEvents(s: RaceState, me: CarState | undefined): void {
     if (!s.items) return;
+    if (me && me.item !== this.held) { this.held = me.item; if (me.item) this.hud.found(me.item); }
     const name = (id: number | null) => s.cars.find((c) => c.id === id)?.name ?? 'Gegner';
     for (const e of s.events) {
       if (this.seen.has(e.id)) continue;
@@ -222,7 +228,7 @@ export class Game {
       this.view.itemEvent(e, s);
       const mine = !!me && e.car === me.id, atMe = !!me && e.target === me.id, loud = mine || atMe ? 1 : this.near(e.target ?? e.car);
       switch (e.kind) {
-        case 'pickup': if (mine) { audio.pickup(); vibrate(20); } break;
+        case 'pickup': if (mine) { audio.pickup(); vibrate(20); if (me!.item !== e.item) this.hud.message(`${GEAR[e.item].name} nachgeladen`, 1.4); } break;
         case 'use': if (e.item !== 'bolts') audio.use(e.item, loud); if (mine) vibrate(e.item === 'horn' || e.item === 'spring' ? 45 : 25); break;
         case 'blocked': audio.blocked(loud); if (atMe) this.hud.message('Abgewehrt', 1.2); break;
         case 'hit':
@@ -232,7 +238,7 @@ export class Game {
             this.view.bump(e.damage > 0 ? 0.25 + k * 0.75 : 0.2); vibrate(e.damage > 0 ? Math.round(15 + k * 110) : 30);
             if (e.damage > 0) this.hud.hurt(e.damage);
             // Tar, horn and bolts speak for themselves.
-            if (e.damage > 0.05 || e.item === 'radar' || e.item === 'jammer') this.hud.message(`${GEAR[e.item].name} von ${name(e.car)}`, 1.6);
+            if ((e.damage > 0 && e.item !== 'bolts') || e.item === 'radar' || e.item === 'jammer') this.hud.message(`${GEAR[e.item].name} von ${name(e.car)}`, 1.6);
           } else if (mine && e.item !== 'bolts' && e.damage > 0) this.hud.message(`${name(e.target)} getroffen`, 1.4);
           break;
         case 'destroyed':

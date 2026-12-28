@@ -7,13 +7,15 @@ export type Steering = 'tasten' | 'wischen' | 'neigen';
 export interface Settings {
   music: number; sfx: number; quality: Quality;
   name: string; specId: string; color: number; chase: boolean;
-  steering: Steering; autoThrottle: boolean; haptics: boolean;
+  steering: Steering; steerSense: number; autoThrottle: boolean; haptics: boolean;
   /** Race options of single races and cups. */
   items: boolean; tuning: boolean;
+  /** Which defaults were in force when this was stored. */
+  rev: number;
 }
 const DEFAULTS: Settings = {
   music: 0.6, sfx: 0.8, quality: 'auto', name: '', specId: '', color: -1, chase: false,
-  steering: 'tasten', autoThrottle: true, haptics: true, items: true, tuning: true,
+  steering: 'wischen', steerSense: 1, autoThrottle: true, haptics: true, items: true, tuning: true, rev: 2,
 };
 
 export function load<T>(key: string, fallback: T): T {
@@ -26,7 +28,12 @@ export function save(key: string, value: unknown): boolean {
   try { localStorage.setItem(`teerduell.${key}`, JSON.stringify(value)); return true; } catch { return false; }
 }
 
-export const settings: Settings = { ...DEFAULTS, ...load<Partial<Settings>>('settings', {}) };
+export const settings: Settings = { ...DEFAULTS, ...stored(load<Partial<Settings>>('settings', {})) };
+/** The two buttons were the default at first and are stored although nobody chose them. */
+function stored(s: Partial<Settings>): Partial<Settings> {
+  if (s.rev === undefined && s.steering === 'tasten') delete s.steering;
+  return { ...s, rev: 2 };
+}
 export function saveSettings(patch: Partial<Settings>): void {
   Object.assign(settings, patch);
   save('settings', settings);

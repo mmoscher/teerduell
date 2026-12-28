@@ -10,23 +10,29 @@ const MAX_MONEY = 9_999_999;
 
 /** One car: tuning, what is bolted on and the paint; colour -1 is the factory paint. */
 export interface CarSetup { parts: Record<PartId, number>; gear: Record<GearSlot, ItemKind | null>; color: number }
-export interface Garage { money: number; gear: Partial<Record<ItemKind, number>>; cars: Record<string, CarSetup> }
+export interface Garage { v: 2; money: number; gear: Partial<Record<ItemKind, number>>; cars: Record<string, CarSetup> }
 export type Offer = 'affordable' | 'expensive' | 'max';
 
 const whole = (v: unknown, lo: number, hi: number, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.floor(v))) : fallback);
 const record = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {});
 
-function freshCar(): CarSetup {
-  const d = defaultLoadout();
+function freshCar(id: string): CarSetup {
+  const d = defaultLoadout(id);
   return { parts: d.parts, gear: { front: d.gear.front!.kind, rear: d.gear.rear!.kind, special: d.gear.special!.kind }, color: -1 };
 }
+/** Bought before these became standard equipment: the price comes back. */
+const REFUND: Partial<Record<ItemKind, number>> = { cone: 600, plate: 900, horn: 500 };
 /** Whatever was stored becomes a valid garage; damaged entries fall back one by one. */
 export function parseGarage(raw: unknown): Garage {
-  const r = record(raw), g: Garage = { money: whole(r.money, 0, MAX_MONEY, START_MONEY), gear: {}, cars: {} };
+  const r = record(raw), old = Object.keys(r).length > 0 && r.v !== 2, g: Garage = { v: 2, money: whole(r.money, 0, MAX_MONEY, START_MONEY), gear: {}, cars: {} };
   const owned = record(r.gear), cars = record(r.cars);
   for (const k of ITEM_KINDS) { const l = whole(owned[k], 0, MAX_GEAR_LEVEL, 0), min = GEAR[k].price === 0 ? 1 : 0; if (Math.max(l, min)) g.gear[k] = Math.max(l, min); }
+  if (old) for (const k of ITEM_KINDS) if (whole(owned[k], 0, MAX_GEAR_LEVEL, 0)) g.money = Math.min(MAX_MONEY, g.money + (REFUND[k] ?? 0));
   for (const { id } of CARS) {
-    const stored = record(cars[id]), car = freshCar(), parts = record(stored.parts), gear = record(stored.gear);
+    const stored = record(cars[id]), car = freshCar(id), parts = record(stored.parts);
+    let gear = record(stored.gear);
+    // Every car used to come with the same three; whoever never changed them gets the new factory gear.
+    if (old && gear.front === 'bolts' && gear.rear === 'tar' && gear.special === 'spring') gear = {};
     for (const p of PART_IDS) car.parts[p] = whole(parts[p], 0, MAX_PART_LEVEL, 0);
     for (const s of GEAR_SLOTS) {
       const k = gear[s];
@@ -69,7 +75,7 @@ export function mountGear(g: Garage, car: string, k: ItemKind): boolean {
   gear[slot] = gear[slot] === k ? null : k; return true;
 }
 export function toLoadout(g: Garage, car: string): Loadout {
-  const c = g.cars[car] ?? freshCar(), at = (s: GearSlot) => { const k = c.gear[s]; return k ? { kind: k, level: g.gear[k] ?? 1 } : null; };
+  const c = g.cars[car] ?? freshCar(car), at = (s: GearSlot) => { const k = c.gear[s]; return k ? { kind: k, level: g.gear[k] ?? 1 } : null; };
   return { parts: { ...c.parts }, gear: { front: at('front'), rear: at('rear'), special: at('special') } };
 }
 
