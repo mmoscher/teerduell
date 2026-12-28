@@ -9,5 +9,5 @@ export const CARS: CarSpec[] = [
   { id: 'kielwasser', name: 'Kielwasser', blurb: 'Klebt in langen Bögen wie frischer Teer.', color: 0x2f7fd0, topSpeed: 56, acceleration: 11, grip: 0.93, handling: 2.2, mass: 1200 },
   { id: 'rammbart', name: 'Rammbart', blurb: 'Zwei Tonnen Überzeugungskraft. Vorfahrt ergibt sich.', color: 0x6d5a4a, topSpeed: 53, acceleration: 11.5, grip: 0.88, handling: 1.9, mass: 2000 },
   { id: 'nachtschicht', name: 'Nachtschicht S', blurb: 'Leise bis zur Ampel, danach nur noch Rücklichter.', color: 0x4b3f8f, topSpeed: 59, acceleration: 12, grip: 0.79, handling: 2.2, mass: 1300 },
-  { id: 'donnerkeil', name: 'Donnerkeil 8', blurb: 'Unschlagbar geradeaus. Kurven sind Verhandlungssache.', color: 0xe8e8ec, topSpeed: 62, acceleration: 10.5, grip: 0.76, handling: 1.8, mass: 1500 },
+  { id: 'donnerkeil', name: 'Donnerkeil 8', blurb: 'Unschlagbar geradeaus. Kurven sind Verhandlungssache.', color: 0xe8e8ec, topSpeed: 62, acceleration: 11.5, grip: 0.8, handling: 1.8, mass: 1500 },
 ];

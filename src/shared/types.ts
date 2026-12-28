@@ -68,23 +68,26 @@ export interface RaceSetup {
   drivers: { id: number; name: string; specId: string; color: number; isBot: boolean }[];
 }
 
-// ---- network: JSON text frames over WebSocket ----
+// ---- network: between a room in the host's browser and its members ----
 export interface LobbyPlayer { id: number; name: string; specId: string; color: number; ready: boolean; host: boolean }
 export interface RoomInfo { code: string; trackId: string; laps: number; bots: number; players: LobbyPlayer[]; racing: boolean }
 export type ClientMsg =
-  | { t: 'hello'; v: number; name: string; specId: string; color: number }
-  | { t: 'create' } | { t: 'join'; code: string } | { t: 'leave' }
+  | { t: 'hello'; v: number; name: string; specId: string; color: number; token?: string } // sent by NetClient itself
+  | { t: 'leave' }
   | { t: 'profile'; name?: string; specId?: string; color?: number }
   | { t: 'settings'; trackId?: string; laps?: number; bots?: number }
   | { t: 'ready'; ready: boolean } | { t: 'start' } | { t: 'chat'; text: string }
-  | { t: 'input'; seq: number; input: CarInput }
+  | { t: 'input'; seq: number; input: CarInput } // packed, see shared/room/codec.ts
   | { t: 'ping'; c: number };
+export type ByeReason = 'host-left' | 'connection-lost' | 'kicked' | 'replaced';
 export type ServerMsg =
   | { t: 'welcome'; id: number; v: number }
-  | { t: 'room'; room: RoomInfo } | { t: 'left' }
-  | { t: 'raceStart'; setup: RaceSetup }
-  | { t: 'snap'; state: RaceState }
-  | { t: 'raceEnd'; state: RaceState }
+  | { t: 'room'; room: RoomInfo }
+  | { t: 'raceStart'; setup: RaceSetup; race: number } // race: number of the race within the room
+  | { t: 'snap'; state: RaceState } // packed, see shared/room/codec.ts
+  | { t: 'raceEnd'; state: RaceState } // packed
+  | { t: 'pause'; paused: boolean }
   | { t: 'chat'; from: string; text: string }
-  | { t: 'error'; code: 'version' | 'no-room' | 'full' | 'racing' | 'not-host' | 'bad-message'; message: string }
+  | { t: 'error'; code: 'version' | 'full' | 'racing' | 'not-host' | 'bad-message'; message: string }
+  | { t: 'bye'; reason: ByeReason } // becomes the 'close' event
   | { t: 'pong'; c: number };

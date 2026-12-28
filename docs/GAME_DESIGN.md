@@ -100,4 +100,4 @@ Schwierigkeit 1 (leicht) bis 5 (schwer).
 | Kielwasser | 56 | 11 | 0,93 | 2,2 | 1200 |
 | Rammbart | 53 | 11,5 | 0,88 | 1,9 | 2000 |
 | Nachtschicht S | 59 | 12 | 0,79 | 2,2 | 1300 |
-| Donnerkeil 8 | 62 | 10,5 | 0,76 | 1,8 | 1500 |
+| Donnerkeil 8 | 62 | 11,5 | 0,80 | 1,8 | 1500 |
