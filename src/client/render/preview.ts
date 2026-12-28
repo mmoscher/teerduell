@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Loadout } from '../../shared/types';
 import { CarModel } from './cars';
-import { softDot } from './textures';
 import type { Stage } from './stage';
+import { THEMES } from './themes';
 
 /** Turntable for the car selection, drawn over the menu background scene. */
 export class CarPreview {
@@ -12,10 +12,10 @@ export class CarPreview {
   private key = ''; private angle = 0.6;
   constructor() {
     this.scene.background = new THREE.Color(0x2c2740);
-    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a4636, 2));
-    const sun = new THREE.DirectionalLight(0xfff0d8, 3); sun.position.set(4, 7, 5); this.scene.add(sun);
+    this.scene.add(new THREE.HemisphereLight(0xcfe0ff, 0x5a4636, 0.9));
+    const sun = new THREE.DirectionalLight(0xfff0d8, 2.4); sun.position.set(4, 7, 5); this.scene.add(sun);
     const rim = new THREE.DirectionalLight(0xff8a2f, 1.6); rim.position.set(-6, 3, -5); this.scene.add(rim);
-    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.3, 0.16, 48), new THREE.MeshPhongMaterial({ color: 0x3a3f4c, shininess: 60 })); disc.position.y = -0.09; this.scene.add(disc);
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.3, 0.16, 48), new THREE.MeshStandardMaterial({ color: 0x2f3440, roughness: 0.35, metalness: 0.2 })); disc.position.y = -0.09; this.scene.add(disc);
     const ring = new THREE.Mesh(new THREE.TorusGeometry(3.12, 0.05, 6, 64).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xff7a1a })); this.scene.add(ring);
   }
   /** Renders with the shared WebGL canvas and copies the picture into a 2D canvas. */
@@ -23,7 +23,8 @@ export class CarPreview {
     const cw = target.clientWidth, ch = target.clientHeight;
     if (cw < 4 || ch < 4 || stage.lost) return;
     const key = `${specId}/${color}/${gear ? JSON.stringify(gear) : ''}`;
-    if (key !== this.key) { this.key = key; this.model?.dispose(); this.model = new CarModel(specId, color, { dot: softDot(), ...(gear ? { gear } : {}) }); this.scene.add(this.model.root); }
+    if (key !== this.key) { this.key = key; this.model?.dispose(); this.model = new CarModel(specId, color, { shade: true, shadow: false, ...(gear ? { gear } : {}) }); this.scene.add(this.model.root); }
+    this.scene.environmentIntensity = 0.6; this.scene.environment = stage.reflections(THEMES.city);
     const m = this.model!, r = stage.renderer, pr = r.getPixelRatio(), w = Math.min(cw, stage.width), h = Math.min(ch, stage.height);
     this.angle += dt * 0.55;
     m.place(0, 0, 0, this.angle, 0);

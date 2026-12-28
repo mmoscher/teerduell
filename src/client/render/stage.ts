@@ -1,19 +1,22 @@
-/** The one WebGL canvas: renderer, size, resolution scaling and context loss. */
+/** The one WebGL canvas: renderer, size, resolution scaling, reflections and context loss. */
 import * as THREE from 'three';
 import { settings } from '../store';
+import { reflectionScene } from './materials';
+import type { ThemeLook } from './themes';
 
-export interface Tier { ratio: number; shadow: number; detail: number; particles: number; antialias: boolean }
+/** `rich` = physically based light with reflections for the whole world, not only for cars. */
+export interface Tier { ratio: number; shadow: number; detail: number; particles: number; antialias: boolean; rich: boolean }
 const TIERS: Record<'niedrig' | 'mittel' | 'hoch', Tier> = {
-  niedrig: { ratio: 1, shadow: 0, detail: 0.45, particles: 240, antialias: false },
-  mittel: { ratio: 1.5, shadow: 1024, detail: 0.7, particles: 420, antialias: true },
-  hoch: { ratio: 2, shadow: 2048, detail: 1, particles: 700, antialias: true },
+  niedrig: { ratio: 1.25, shadow: 0, detail: 0.45, particles: 240, antialias: false, rich: false },
+  mittel: { ratio: 1.75, shadow: 1024, detail: 0.7, particles: 420, antialias: true, rich: true },
+  hoch: { ratio: 2, shadow: 2048, detail: 1, particles: 700, antialias: true, rich: true },
 };
 export const isTouchDevice = (): boolean => matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && !matchMedia('(any-pointer: fine)').matches);
 
 export function currentTier(): Tier {
   if (settings.quality !== 'auto') return TIERS[settings.quality];
   const cores = navigator.hardwareConcurrency || 4, memory = (navigator as { deviceMemory?: number }).deviceMemory ?? 4;
-  if (isTouchDevice()) return cores <= 4 || memory <= 2 ? { ...TIERS.niedrig, ratio: 1.25, shadow: 512, detail: 0.5 } : { ...TIERS.mittel, detail: 0.6 };
+  if (isTouchDevice()) return cores <= 4 || memory <= 2 ? { ...TIERS.niedrig, antialias: true, ratio: 1.4, shadow: 512, detail: 0.5 } : { ...TIERS.mittel, detail: 0.6 };
   return cores <= 2 || memory <= 2 ? TIERS.mittel : TIERS.hoch;
 }
 
@@ -24,6 +27,8 @@ export class Stage {
   onLost: () => void = () => {};
   onRestored: () => void = () => {};
   private scale = 1; private slow = 0; private fast = 0; private avg = 1 / 60;
+  /** Reflections per surroundings. They belong to one renderer and one context, so both changes empty the list. */
+  private readonly rooms = new Map<ThemeLook, THREE.WebGLRenderTarget>();
   width = 1; height = 1;
 
   constructor(private readonly host: HTMLElement) {
@@ -33,20 +38,32 @@ export class Stage {
   private create(): void {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: this.tier.antialias, powerPreference: 'high-performance' });
     r.shadowMap.enabled = this.tier.shadow > 0; r.shadowMap.type = THREE.PCFShadowMap;
-    r.toneMapping = THREE.NoToneMapping;
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.32;
     const cv = r.domElement;
     cv.className = 'stage';
-    cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; this.onLost(); });
-    cv.addEventListener('webglcontextrestored', () => { this.lost = false; this.onRestored(); });
+    cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (r !== this.renderer) return; this.lost = true; this.rooms.clear(); this.onLost(); });
+    cv.addEventListener('webglcontextrestored', () => { if (r !== this.renderer) return; this.lost = false; this.onRestored(); });
     this.host.prepend(cv);
     this.resize();
   }
   /** Rebuilds the renderer after the quality setting changed. */
   applyQuality(): void {
-    this.tier = currentTier(); this.scale = 1;
+    this.tier = currentTier(); this.scale = 1; this.lost = false;
+    for (const t of this.rooms.values()) t.dispose();
+    this.rooms.clear();
     const old = this.renderer;
     old.domElement.remove(); old.dispose(); old.forceContextLoss();
     this.create();
+  }
+  /** Filtered reflection map of these surroundings, made once per renderer. */
+  reflections(look: ThemeLook): THREE.Texture | null {
+    if (this.lost) return null;
+    let t = this.rooms.get(look);
+    if (!t) {
+      const room = reflectionScene(look), g = new THREE.PMREMGenerator(this.renderer);
+      this.rooms.set(look, t = g.fromScene(room.scene, 0, 0.1, 100, { size: 128 })); g.dispose(); room.dispose();
+    }
+    return t.texture;
   }
   resize(): void {
     this.width = Math.max(1, this.host.clientWidth); this.height = Math.max(1, this.host.clientHeight);
