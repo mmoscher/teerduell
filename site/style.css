@@ -45,3 +45,12 @@ kbd { font: inherit; font-size: .9em; background: var(--panel); border: 1px soli
 footer { width: min(1120px, 100%); margin: 3rem auto 0; padding: 1.5rem 1.25rem 2rem; border-top: 1px solid var(--line); }
 footer a { color: inherit; }
 main li { margin-bottom: .4em; }
+@media (max-width: 600px) {
+  .cup ul { grid-template-columns: 1fr 1fr; }
+  .cup li { padding: .7rem; }
+  table, tbody, tr, th, td { display: block; }
+  thead { display: none; }
+  tr { padding: .7rem 0; border-bottom: 1px solid var(--line); }
+  th, td, .num { border: 0; padding: 0; text-align: left; }
+  td.num { color: var(--dim); }
+}
