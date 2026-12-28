@@ -22,7 +22,7 @@ const CLOSE_TEXT: Record<ByeReason, string> = {
 };
 const WATCH_MS = 500;
 const STALL_MS = 3000; // silence that is shown as a pause
-const LOST_MS = 30_000; // silence that ends the connection
+const LOST_MS = 12_000; // silence that ends the connection
 const LOST_PAUSED_MS = 180_000; // the same while the host has announced a pause
 
 export class NetClient {

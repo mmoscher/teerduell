@@ -40,7 +40,7 @@ function openPeer(id: string | undefined, cfg: NetConfig): Promise<Peer | 'taken
 
 /** Wraps an open PeerJS connection; adds an unordered channel without retransmissions for inputs and snapshots. */
 function wrap(conn: DataConnection): Link {
-  let open = true, failed = false;
+  let open = true;
   let fast: RTCDataChannel | null = null;
   const link: Link = {
     send(data, lossy) {
@@ -71,8 +71,8 @@ function wrap(conn: DataConnection): Link {
     if (open) link.onData(data instanceof ArrayBuffer ? new Uint8Array(data) : data);
   };
   conn.on('data', receive);
-  conn.on('iceStateChanged', (s) => { failed = s === 'failed' || s === 'disconnected'; });
-  conn.on('close', () => finish(failed ? 'connection-lost' : 'host-left'));
+  // A host that leaves on purpose says goodbye first; a bare close is a dropped connection.
+  conn.on('close', () => finish('connection-lost'));
   conn.on('error', () => finish('connection-lost'));
   try {
     fast = conn.peerConnection.createDataChannel('fast', { negotiated: true, id: FAST_CHANNEL, ordered: false, maxRetransmits: 0 });
