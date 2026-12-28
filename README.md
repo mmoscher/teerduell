@@ -1,0 +1,2 @@
+# teerduell
+Nachfolger vom schotterduell 
