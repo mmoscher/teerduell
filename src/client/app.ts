@@ -213,6 +213,7 @@ export class App {
   // ---- settings and background ----
   private applyTier(): void { if (JSON.stringify(currentTier()) !== JSON.stringify(this.stage.tier)) { this.stage.applyQuality(); this.rebuild = true; } }
   applySettings(): void {
+    this.stage.applyBrightness();
     this.applyTier();
     if (this.game) { this.game.refreshTouch(); if (this.game.view.mode !== (settings.chase ? 'chase' : 'iso')) this.game.view.toggleCamera(); }
   }

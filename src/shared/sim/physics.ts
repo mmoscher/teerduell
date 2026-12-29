@@ -111,7 +111,7 @@ export function stepCar(car: CarState, input: CarInput, state: RaceState): void 
   c.slick = Math.max(0, c.slick - DT);
   c.boost = Math.max(0, c.boost - DT);
   c.ghost = Math.max(0, c.ghost - DT);
-  c.steer = approach(c.steer, wanted, (Math.abs(wanted) < Math.abs(c.steer) || wanted * c.steer < 0 ? 12 : 7) * DT);
+  c.steer = approach(c.steer, wanted, (Math.abs(wanted) < Math.abs(c.steer) || wanted * c.steer < 0 ? 24 : 16) * DT);
 
   let cos = Math.cos(c.heading), sin = Math.sin(c.heading);
   let vF = c.vx * cos + c.vy * sin, vL = c.vy * cos - c.vx * sin;
@@ -140,7 +140,7 @@ export function stepCar(car: CarState, input: CarInput, state: RaceState): void 
     // Self-aligning; weaker while the driver holds a slide
     if (!handbrake && speed > 4 && vF > 0) target += slip * (c.drifting && c.steer * slip < -0.1 ? 0.5 : 1.6);
     if (c.slick > 0) target += Math.sin(state.tick * 0.22 + c.id) * 1.1 * Math.min(1, speed / 15);
-    c.yaw += (target - c.yaw) * 12 * DT;
+    c.yaw += (target - c.yaw) * 18 * DT;
 
     // Tyres sideways
     let grip = dry * surf.grip * (c.slick > 0 ? 0.3 : 1) * (c.wet ? 0.6 : 1);

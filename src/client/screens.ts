@@ -163,6 +163,8 @@ export function settingsScreen(app: App, back: () => void): Screen {
   }).el;
   const Q: Record<Quality, string> = { auto: 'Automatisch', niedrig: 'Niedrig', mittel: 'Mittel', hoch: 'Hoch' };
   const note = h('p', { class: 'hint', role: 'status' });
+  const BRIGHT = [0.85, 1, 1.18, 1.38], brightAt = () => Math.max(0, BRIGHT.findIndex((v) => v >= settings.bright));
+  const bright = stepper('Helligkeit', () => ['Dunkler', 'Normal', 'Heller', 'Sehr hell'][brightAt()]!, (d) => { saveSettings({ bright: BRIGHT[clamp(brightAt() + d, 0, 3)]! }); app.stage.applyBrightness(); }).el;
   const SENSE = [0.7, 0.85, 1, 1.2, 1.45], senseAt = () => Math.max(0, SENSE.findIndex((v) => v >= settings.steerSense));
   const sense = stepper('Empfindlichkeit', () => ['Sehr ruhig', 'Ruhig', 'Normal', 'Direkt', 'Sehr direkt'][senseAt()]!, (d) => saveSettings({ steerSense: SENSE[clamp(senseAt() + d, 0, 4)]! })).el;
   const toggle = (label: string, key: 'autoThrottle' | 'haptics', text: [string, string]) => stepper(label, () => (settings[key] ? text[0] : text[1]), () => { saveSettings({ [key]: !settings[key] }); if (key === 'haptics') vibrate(40); }).el;
@@ -173,7 +175,7 @@ export function settingsScreen(app: App, back: () => void): Screen {
   return frame('settings', 'Einstellungen', () => { app.applySettings(); back(); }, [
     h('div', { class: 'panel set' }, h('h2', {}, 'Ton und Bild'), volume('Musik', 'music'), volume('Effekte', 'sfx'),
       stepper('Grafik', () => Q[settings.quality], (d) => { forgetWeak(); saveSettings({ quality: pickNext(['auto', 'niedrig', 'mittel', 'hoch'] as const, settings.quality, d) }); }).el,
-      stepper('Kamera', () => (settings.chase ? 'Hinter dem Auto' : 'Schräg von oben'), () => saveSettings({ chase: !settings.chase })).el,
+      bright, stepper('Kamera', () => (settings.chase ? 'Hinter dem Auto' : 'Schräg von oben'), () => saveSettings({ chase: !settings.chase })).el,
       canFullscreen() ? button('Vollbild umschalten', () => void toggleFullscreen()) : null),
     h('div', { class: 'panel set' }, h('h2', {}, 'Touch-Steuerung'), steerStepper((t) => { note.textContent = t; }), sense, toggle('Gas', 'autoThrottle', ['Automatisch', 'Eigene Taste']), toggle('Vibration', 'haptics', ['An', 'Aus']), note,
       h('p', { class: 'hint' }, 'Beim Neigen lenkt das Handy selbst, Bremse und Drift liegen dann links. Beide Daumen dürfen gleichzeitig drücken.')),

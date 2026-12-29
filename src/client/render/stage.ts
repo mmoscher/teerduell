@@ -47,7 +47,7 @@ export class Stage {
   private create(): void {
     const r = this.renderer = new THREE.WebGLRenderer({ antialias: this.tier.antialias, powerPreference: 'high-performance' });
     r.shadowMap.enabled = this.tier.shadow > 0; r.shadowMap.type = THREE.PCFShadowMap;
-    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.32;
+    r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.32 * settings.bright;
     const cv = r.domElement;
     cv.className = 'stage';
     cv.addEventListener('webglcontextlost', (e) => { e.preventDefault(); if (r !== this.renderer) return; this.lost = true; this.rooms.clear(); this.onLost(); });
@@ -55,6 +55,7 @@ export class Stage {
     this.host.prepend(cv);
     this.resize();
   }
+  applyBrightness(): void { this.renderer.toneMappingExposure = 1.32 * settings.bright; }
   /** Rebuilds the renderer after the quality setting changed. */
   applyQuality(): void {
     this.tier = currentTier(); this.scale = 1; this.lost = false;

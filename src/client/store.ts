@@ -5,7 +5,7 @@ export type Quality = 'auto' | 'niedrig' | 'mittel' | 'hoch';
 /** How touch devices steer: two buttons, a sliding thumb, or tilting the phone. */
 export type Steering = 'tasten' | 'wischen' | 'neigen';
 export interface Settings {
-  music: number; sfx: number; quality: Quality;
+  music: number; sfx: number; quality: Quality; bright: number;
   name: string; specId: string; color: number; chase: boolean;
   steering: Steering; steerSense: number; autoThrottle: boolean; haptics: boolean;
   /** Race options of single races and cups. */
@@ -14,7 +14,7 @@ export interface Settings {
   rev: number;
 }
 const DEFAULTS: Settings = {
-  music: 0.6, sfx: 0.8, quality: 'auto', name: '', specId: '', color: -1, chase: false,
+  music: 0.6, sfx: 0.8, quality: 'auto', bright: 1, name: '', specId: '', color: -1, chase: false,
   steering: 'wischen', steerSense: 1, autoThrottle: true, haptics: true, items: true, tuning: true, rev: 2,
 };
 

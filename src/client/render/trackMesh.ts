@@ -65,7 +65,7 @@ export function buildTrack(geom: TrackGeometry, look: ThemeLook, field: Field, r
     };
   };
   const surface = (kind: string, scale: number, m: THREE.Material, tint: (s: TrackSample, i: number, off: number) => RGBA) => add(strip(geom, (s) => (s.surface === kind ? shares.map((k): [number, number] => [k * s.width / 2, 0]) : null), scale, tint), m);
-  surface('asphalt', 5, solidMaterial(rich, { map: asphaltTexture() }), road(look.road, 0.9, 0.3));
+  surface('asphalt', 5, solidMaterial(rich, { map: asphaltTexture() }), road(new THREE.Color(look.road).multiplyScalar(look.night ? 1.15 : 1.35).getHex(), 0.9, 0.24));
   surface('gravel', 5, solidMaterial(rich, { map: gravelTexture() }), road(look.barrier === 'fence' ? 0xc89560 : 0xb09a7c, 1, 0.16));
   surface('ice', 14, solidMaterial(rich, { map: iceTexture() }), road(0xb4dcf2, 0.16, 0.08));
   // Verges: a shallow bank with grass or slabs, darker where it meets the barrier

@@ -114,7 +114,7 @@ export class Press {
   }
 }
 /** Fine around the middle, full at the end. */
-export const steerCurve = (v: number, dead: number): number => { const k = clamp((Math.abs(v) - dead) / (1 - dead), 0, 1); return Math.sign(v) * (0.6 * k + 0.4 * k ** 3); };
+export const steerCurve = (v: number, dead: number): number => { const k = clamp((Math.abs(v) - dead) / (1 - dead), 0, 1); return Math.sign(v) * (0.8 * k + 0.2 * k ** 3); };
 /** How far the held phone is turned like a steering wheel, degrees; right is positive. Uses gravity only, so it works lying flat as well as upright. */
 export function wheelAngle(beta: number, gamma: number, screenAngle: number): number {
   const b = beta * Math.PI / 180, c = gamma * Math.PI / 180, a = screenAngle * Math.PI / 180;

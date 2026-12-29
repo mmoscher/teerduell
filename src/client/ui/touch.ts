@@ -20,8 +20,8 @@ export async function requestTilt(): Promise<boolean> {
   try { return (await ask.call(DeviceOrientationEvent)) === 'granted'; } catch { return false; }
 }
 
-const SLIDE = 62, KNOB = 52; // px of thumb travel for full lock, px of knob travel
-const TILT = 26; // degrees for full lock
+const SLIDE = 44, KNOB = 52; // px of thumb travel for full lock, px of knob travel
+const TILT = 18; // degrees for full lock
 /** The way this player holds the phone when driving straight on, degrees. */
 let neutral = 0;
 let noSensor = false;
@@ -70,7 +70,7 @@ export class TouchControls {
     const a = (((screen.orientation?.angle ?? (window as { orientation?: number }).orientation ?? 0) % 360) + 360) % 360;
     if (e.beta == null || e.gamma == null) return;
     const v = wheelAngle(e.beta, e.gamma, a);
-    this.tilt = this.tilt === null ? v : this.tilt + (v - this.tilt) * 0.45; // takes the tremble out
+    this.tilt = this.tilt === null ? v : this.tilt + (v - this.tilt) * 0.6; // takes the tremble out
     this.seen = true;
   };
   private hit(x: number, y: number): Role | null {
@@ -132,7 +132,7 @@ export class TouchControls {
     const t = this.target();
     // A tap on a button corrects a little, holding it goes to the end. Thumb and phone are followed at once; the car itself smooths.
     if (this.mode !== 'tasten' || t === 0) this.steer = t;
-    else this.steer = t * Math.min(1, (t * this.steer > 0 ? Math.abs(this.steer) : 0.4) + 2.4 * settings.steerSense * dt);
+    else this.steer = t * Math.min(1, (t * this.steer > 0 ? Math.abs(this.steer) : 0.5) + 4 * settings.steerSense * dt);
     const brake = Math.max(input.brake, this.on('brake') ? 1 : 0);
     const throttle = settings.autoThrottle ? (brake > 0 ? 0 : 1) : this.on('gas') ? 1 : 0;
     const now = performance.now(), shot = (r: FireRole) => this.fire[r].read(now) || input[r];

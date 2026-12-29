@@ -118,7 +118,7 @@ describe('Lenkung am Handy', () => {
   });
   it('ist um die Mitte fein und am Ende voll', () => {
     expect(steerCurve(0.04, 0.05)).toBeCloseTo(0); expect(steerCurve(1, 0.05)).toBeCloseTo(1); expect(steerCurve(-3, 0.05)).toBeCloseTo(-1);
-    expect(steerCurve(0.5, 0.05)).toBeLessThan(0.4); expect(steerCurve(0.5, 0.05)).toBeGreaterThan(0.25);
+    expect(steerCurve(0.5, 0.05)).toBeLessThan(0.5); expect(steerCurve(0.5, 0.05)).toBeGreaterThan(0.3);
   });
   it('nutzt bei Tempo den ganzen Weg', () => {
     for (const c of CARS) { expect(steerShare(c, 5, false)).toBe(1); expect(steerShare(c, 55, false)).toBeLessThan(0.7); expect(steerShare(c, 55, true)).toBeGreaterThan(steerShare(c, 55, false)); }

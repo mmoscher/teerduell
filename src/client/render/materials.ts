@@ -5,9 +5,10 @@ import type { ThemeLook } from './themes';
 
 /** Reads the finish that the builder packed into the alpha of the vertex colour. */
 const FINISH = `
+  // Values from 0.51 up mean plain surfaces; the gap keeps rounding on phones from turning wet asphalt into black metal.
   float fin = vColor.a;
-  roughnessFactor = fin < 0.5 ? fin * 2.0 : ( fin - 0.5 ) * 2.0;
-  float metalPart = fin < 0.5 ? 1.0 : 0.0;`;
+  roughnessFactor = fin < 0.497 ? fin * 2.0 : max( fin - 0.5, 0.01 ) * 2.0;
+  float metalPart = fin < 0.497 ? 1.0 : 0.0;`;
 type Shader = Parameters<THREE.Material['onBeforeCompile']>[0];
 const swap = (s: Shader, list: [string, string][]) => { for (const [a, b] of list) s.fragmentShader = s.fragmentShader.replace(`#include <${a}>`, b); };
 
@@ -25,7 +26,8 @@ export function solidMaterial(rich: boolean, o: SolidOptions = {}): THREE.MeshSt
       s.fragmentShader = `uniform sampler2D uNoise;\n${s.fragmentShader}`;
     }
     swap(s, [['color_fragment', `diffuseColor.rgb *= vColor.rgb;${o.transparent ? ' diffuseColor.a *= vColor.a;' : ''}
-      ${mottle ? `vec2 slow = vMapUv * ${mottle.toFixed(3)}; float mot = texture2D( uNoise, slow / 61.0 ).r${rich ? ' * 0.6 + texture2D( uNoise, slow.yx / 23.0 ).g * 0.4' : ''}; diffuseColor.rgb *= 0.72 + 0.56 * mot;` : ''}`]]);
+      ${mottle ? `vec2 slow = vMapUv * ${mottle.toFixed(3)}; float mot = texture2D( uNoise, slow / 61.0 ).r${rich ? ' * 0.6 + texture2D( uNoise, slow.yx / 23.0 ).g * 0.4' : ''}; diffuseColor.rgb *= 0.72 + 0.56 * mot;` : ''}
+      ${rich ? 'diffuseColor.rgb = max( vec3( 0.0 ), mix( vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.59, 0.11 ) ) ), diffuseColor.rgb, 1.22 ) ); // reflections wash colours out' : ''}`]]);
     if (rich && !o.transparent) swap(s, [['roughnessmap_fragment', `float roughnessFactor = roughness;${FINISH}${mottle ? ' roughnessFactor = clamp( roughnessFactor + ( mot - 0.5 ) * 0.5, 0.06, 1.0 );' : ''}`], ['metalnessmap_fragment', 'float metalnessFactor = metalPart;']]);
   };
   m.customProgramCacheKey = () => `solid/${rich}/${mottle ?? 0}/${!!o.transparent}`;

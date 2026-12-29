@@ -68,8 +68,8 @@ export class RaceView {
 
     scene.background = new THREE.Color(look.sky[1]);
     scene.fog = this.fog = new THREE.Fog(look.sky[1], ...look.fog);
-    scene.environment = stage.reflections(look); scene.environmentIntensity = look.night ? 0.75 : 0.5;
-    scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiPower * (tier.rich ? 0.72 : 1.1)));
+    scene.environment = stage.reflections(look); scene.environmentIntensity = look.night ? 0.75 : 0.42;
+    scene.add(new THREE.HemisphereLight(look.hemiSky, look.hemiGround, look.hemiPower * (tier.rich ? 0.8 : 1.1)));
     const sun = this.sun = new THREE.DirectionalLight(look.sun, look.sunPower);
     if (tier.shadow) {
       sun.castShadow = true; sun.shadow.mapSize.setScalar(tier.shadow);
